@@ -2633,9 +2633,10 @@ function buildRecs(data, from, to, docs, grpOf) {              // 기간 안의 
     Object.keys(data || {}).forEach(key => {
         const date = key.split('_')[0], bossId = key.split('_').slice(1).join('_'), rec = data[key] || {}, att = rec.attendees || {};
         if (date < from || date > to || !Object.keys(att).length) return;                       // 기간 안에 출석 기록이 있는 보스만
+        const scX = (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.find(x => x.id === bossId) : null, attendAfter = scX && Number(scX.attendAfter) >= 0 ? Math.floor(Number(scX.attendAfter)) : 0;       // 이 보스의 출석 마감(시작 몇 분 뒤까지)
         const tm = timeOf(bossId, rec), unknownTime = tm === '99:99', startMs = new Date(date + 'T00:00:00').setHours(unknownTime ? 12 : Number(tm.slice(0, 2)), unknownTime ? 0 : Number(tm.slice(3, 5)), 0, 0);
         if (unknownTime) { if (date > todayStr) return; }                                       // 시각을 모르는 기록은 미래 날짜만 제외
-        else if (nowMs < startMs + 60000) return;                                               // 아직 시작하지 않은 보스(시작 시각의 그 분이 끝나기 전)는 출석이 계속 열려 있으므로 계산하지 않음 — 먼저 누른 사람만 있고 나머지가 불참으로 셈되는 일을 막음
+        else if (nowMs < startMs + (1 + attendAfter) * 60000) return;                           // 아직 출석이 열려 있는 보스(보스별 마감 = 시작 시각 + 마감 분의 그 분이 끝날 때까지)는 계산하지 않음 — 먼저 누른 사람만 있고 나머지가 불참으로 셈되는 일을 막음
         recs.push({ ms: startMs, key: key, date: date, bossId: bossId, time: date + ' ' + timeOf(bossId, rec), att: att, srv: rec.servers || {}, assigned: assignedOf(date, bossId, docs), grp: grpOf(date) });
     });
     return recs.sort((a, b) => a.time.localeCompare(b.time) || a.key.localeCompare(b.key));
@@ -3591,6 +3592,35 @@ function monthWeeks(mk) {                                      // 그 달에 시
     return weeks;
 }
 function monthDone(mk) { const w = monthWeeks(mk); return w.length > 0 && ymd(nowD()) > w[w.length - 1].end; }          // 마지막 주(화요일)까지 끝났는지
+// ── 기준 기간: 월('2026-11') 또는 관리자가 직접 정한 기간('custom|2026-11-04|2026-12-15') — 직접 정하면 시작일이 속한 주부터 종료일이 속한 주(수~화)까지 ──
+function isCustomKey(k) { return typeof k === 'string' && k.indexOf('custom|') === 0; }
+function customRange(k) {
+    const m = /^custom\|(\d{4}-\d{2}-\d{2})\|(\d{4}-\d{2}-\d{2})$/.exec(String(k || ''));
+    return m ? { start: m[1], end: m[2] } : null;
+}
+function periodWeeks(k) {                                      // 기준 기간에 들어가는 수~화 주들 (월 선택이면 그 달에 시작하는 주들)
+    if (!isCustomKey(k)) return monthWeeks(k);
+    const r = customRange(k);
+    if (!r || r.start > r.end) return [];
+    const a = getWeekStart(new Date(r.start + 'T00:00:00')), z = getWeekStart(new Date(r.end + 'T00:00:00')), weeks = [];
+    for (const d = new Date(a); d <= z; d.setDate(d.getDate() + 7)) {
+        const st = new Date(d), en = new Date(d);
+        en.setDate(st.getDate() + 6);
+        weeks.push({ start: ymd(st), end: ymd(en), s: st, e: en });
+    }
+    return weeks;
+}
+function periodDone(k) { const w = periodWeeks(k); return w.length > 0 && ymd(nowD()) > w[w.length - 1].end; }
+function periodLabel(k) {
+    if (!isCustomKey(k)) return monthLabel(k);
+    const w = periodWeeks(k);
+    return w.length ? '직접 설정 ' + md(w[0].s) + ' ~ ' + md(w[w.length - 1].e) : '직접 설정';
+}
+function periodMonthKey(k) {                                   // 월별 기록용 월: 월 선택이면 그 달, 직접 설정이면 마지막 주가 시작한 달
+    if (!isCustomKey(k)) return k;
+    const w = periodWeeks(k);
+    return w.length ? monthKey(w[w.length - 1].s) : monthKey();
+}
 function distMonthOptions() {                                  // 최근 6개월(이번 달부터)
     const out = [], now = nowD();
     for (let i = 0; i < 6; i++) {
@@ -3605,8 +3635,9 @@ async function loadDistMonth(mk) {                             // 그 달의 출
     state.distBusy = true; state.distSel = mk; state.distErr = '';
     renderAttendBox();
     try {
-        const weeks = monthWeeks(mk);
-        if (!weeks.length) throw new Error('이 달에는 수~화 주가 없습니다.');
+        const weeks = periodWeeks(mk);
+        if (!weeks.length) throw new Error(isCustomKey(mk) ? '기간이 올바르지 않습니다. 시작일이 종료일보다 늦지 않게 입력해 주세요.' : '이 달에는 수~화 주가 없습니다.');
+        if (weeks.length > 53) throw new Error('기간이 너무 깁니다. (최대 53주, 약 1년)');
         const from = weeks[0].start, to = weeks[weeks.length - 1].end;
         const raw = (await db.ref('boss_attendance').orderByKey().startAt(from).endAt(to + '\uf8ff').once('value')).val() || {};
         const keys = [];
@@ -3628,13 +3659,32 @@ async function loadDistMonth(mk) {                             // 그 달의 출
         const used = new Set(recs.map(x => sunKeyOf(x.date)));
         const inUse = keys.some(k => used.has(k) && Object.keys(docs[k]).length > 0);                // 이 달에 서버 배정이 하나라도 있으면(쓰다 만 상태) 빠진 주를 알리고, 하나도 없으면(서버 배정 대신 이미지 인식 팀 배정을 쓰는 경우) 알리지 않음
         const missing = !inUse ? [] : keys.filter(k => used.has(k) && Object.keys(docs[k]).length === 0).map(k => { const st = new Date(k + 'T00:00:00'), en = new Date(st); en.setDate(st.getDate() + 6); return md(st) + '~' + md(en); });
-        state.distMonth = { key: mk, label: monthLabel(mk), from: from, to: to, weeks: weeks.length, weekMeta: weeks.map(w => ({ start: w.start, end: w.end })), stats: stats, missing: missing, done: monthDone(mk), records: recs.length, at: Date.now() };
+        state.distMonth = { key: mk, custom: isCustomKey(mk), label: periodLabel(mk), from: from, to: to, weeks: weeks.length, weekMeta: weeks.map(w => ({ start: w.start, end: w.end })), stats: stats, missing: missing, done: periodDone(mk), records: recs.length, at: Date.now() };
     } catch (e) {
         if (token !== state.distToken) return;
         state.distMonth = null; state.distErr = (e && e.message) ? e.message : '알 수 없는 오류';
     }
     state.distBusy = false;
     renderAttendBox();
+}
+function distPeriodPicker(dm) {                                  // [기준 기간] 선택(월 · 직접 설정) + 직접 설정 날짜 입력칸 — 정상 화면과 오류 화면이 같이 씀
+    const mopts = distMonthOptions(), cur = dm && dm.custom ? customRange(dm.key) : null, curKey = dm ? dm.key : state.distSel;
+    return '<div style="display:flex; gap:8px; align-items:center; margin-bottom:6px; flex-wrap:wrap;"><span style="font-size:0.84rem; font-weight:bold; color:#555;">📅 기준 기간</span><select id="settle-dist-month" onchange="Settle.distPickPeriod(this.value)" style="width:auto; margin:0; padding:6px 8px; border:1.5px solid #27ae60; border-radius:6px; font-size:0.84rem;">' + mopts.map(o => '<option value="' + o.key + '"' + (o.key === curKey ? ' selected' : '') + '>' + esc(monthLabel(o.key)) + ' (' + o.range + ' · ' + o.weeks.length + '주' + (o.done ? '' : ' · 진행 중') + ')</option>').join('') + '<option value="__custom"' + (dm && dm.custom ? ' selected' : '') + '>✏️ 기간 직접 설정' + (dm && dm.custom ? ' (' + esc(dm.label.replace('직접 설정 ', '')) + ')' : '') + '</option></select></div>'
+        + '<div id="settle-dist-custom" style="display:' + (((dm && dm.custom) || isCustomKey(state.distSel)) ? 'flex' : 'none') + '; gap:6px; align-items:center; margin:0 0 8px; flex-wrap:wrap; font-size:0.82rem; color:#555;"><span>시작일</span><input type="date" id="settle-dist-from" value="' + (cur ? cur.start : '') + '" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #27ae60; border-radius:6px; font-size:0.82rem;"><span>종료일</span><input type="date" id="settle-dist-to" value="' + (cur ? cur.end : '') + '" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #27ae60; border-radius:6px; font-size:0.82rem;"><button type="button" onclick="Settle.distSetCustom()" style="padding:5px 12px; background:#27ae60; color:white; border:none; border-radius:6px; font-size:0.82rem; font-weight:bold; cursor:pointer;">적용</button><span style="flex-basis:100%; font-size:0.74rem; color:#95a5a6; line-height:1.5;">시작일이 속한 주(수~화)부터 종료일이 속한 주까지 모두 포함해서 계산합니다. 예) 11/4 ~ 12/15 → 수 11/4 ~ 화 12/15 (6주)</span></div>';
+}
+function distSetCustom() {                                     // [기간 직접 설정] 시작일·종료일을 입력하고 [적용]
+    const a = $('settle-dist-from') ? $('settle-dist-from').value : '', b = $('settle-dist-to') ? $('settle-dist-to').value : '';
+    if (!a || !b) { alert('시작일과 종료일을 모두 입력해 주세요.'); return; }
+    if (a > b) { alert('시작일이 종료일보다 늦습니다.'); return; }
+    loadDistMonth('custom|' + a + '|' + b);
+}
+function distPickPeriod(v) {                                   // 기준 월 선택: 월을 고르면 바로 계산, "직접 설정"을 고르면 날짜 입력칸을 보여 줌
+    if (v === '__custom') {
+        const box = $('settle-dist-custom');
+        if (box) { box.style.display = 'flex'; const cur = state.distMonth && state.distMonth.custom ? customRange(state.distMonth.key) : null; if (!cur) { const w = state.distMonth ? [state.distMonth.from, state.distMonth.to] : ['', '']; if ($('settle-dist-from') && !$('settle-dist-from').value) $('settle-dist-from').value = w[0]; if ($('settle-dist-to') && !$('settle-dist-to').value) $('settle-dist-to').value = w[1]; } }
+        return;
+    }
+    loadDistMonth(v);
 }
 function distSetMonth(mk) { loadDistMonth(mk); }
 
@@ -3661,7 +3711,7 @@ function renderAttendBox() {
     const sb = $('settle-save-btn'), setSave = (on) => { if (sb) { sb.disabled = !on; sb.style.opacity = on ? '' : '0.45'; } };
     if (state.distBusy || !state.distMonth) {
         const err = !state.distBusy && state.distErr;
-        box.innerHTML = err ? '<div style="padding:12px; text-align:center; color:#c0392b; font-size:0.88rem;">❌ 출석률을 불러오지 못했습니다: ' + esc(state.distErr) + '<div style="margin-top:6px;">' + actBtn('🔄 다시 시도', 'Settle.distRecalc()', '#5D6D7E') + '</div></div>' : '<div style="padding:12px; text-align:center; color:#7f8c8d; font-size:0.88rem;">⏳ ' + esc(monthLabel(state.distSel) || '선택한 달') + ' 출석률을 불러와서 계산하는 중…</div>';
+        box.innerHTML = err ? '<div style="padding:12px 0;">' + distPeriodPicker(null) + '<div style="padding:6px 12px; text-align:center; color:#c0392b; font-size:0.88rem;">❌ 출석률을 불러오지 못했습니다: ' + esc(state.distErr) + '<div style="margin-top:6px;">' + actBtn('🔄 다시 시도', 'Settle.distRecalc()', '#5D6D7E') + '</div></div></div>' : '<div style="padding:12px; text-align:center; color:#7f8c8d; font-size:0.88rem;">⏳ ' + esc(monthLabel(state.distSel) || '선택한 달') + ' 출석률을 불러와서 계산하는 중…</div>';
         setSave(false);
         return;
     }
@@ -3669,8 +3719,8 @@ function renderAttendBox() {
     const range = (arr) => arr.length ? fmt(Math.min.apply(null, arr)) + (Math.min.apply(null, arr) !== Math.max.apply(null, arr) ? ' ~ ' + fmt(Math.max.apply(null, arr)) : '') : '-';
     const ex = partExcludeMap(), exNames = Object.keys(ex).map(k => ex[k]);
     const dm = state.distMonth, when = new Date(dm.at), hm = String(when.getHours()).padStart(2, '0') + ':' + String(when.getMinutes()).padStart(2, '0');
-    const mopts = distMonthOptions(), monthSel = '<div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap;"><span style="font-size:0.84rem; font-weight:bold; color:#555;">📅 기준 월</span><select id="settle-dist-month" onchange="Settle.distSetMonth(this.value)" style="width:auto; margin:0; padding:6px 8px; border:1.5px solid #27ae60; border-radius:6px; font-size:0.84rem;">' + mopts.map(o => '<option value="' + o.key + '"' + (o.key === dm.key ? ' selected' : '') + '>' + esc(monthLabel(o.key)) + ' (' + o.range + ' · ' + o.weeks.length + '주' + (o.done ? '' : ' · 진행 중') + ')</option>').join('') + '</select></div>';
-    const monthNote = (dm.done ? '' : '<div style="font-size:0.76rem; color:#d35400; margin-top:3px;">⚠️ 아직 끝나지 않은 달입니다. 지금까지의 출석 기록으로 계산했어요. (정산은 마지막 주(화요일)가 끝난 뒤에 하는 것을 권장합니다)</div>') + (dm.missing.length ? '<div style="font-size:0.76rem; color:#d35400; margin-top:3px;">⚠️ 서버 배정이 올라와 있지 않은 주: ' + esc(dm.missing.join(', ')) + ' — 이 주의 보스는 모든 서버를 대상으로 계산했어요. 서버 배정 화면에서 배정을 올리면 자동으로 정확해집니다. (🔄 다시 계산)</div>' : '');
+    const monthSel = distPeriodPicker(dm);
+    const monthNote = (dm.done ? '' : '<div style="font-size:0.76rem; color:#d35400; margin-top:3px;">⚠️ 아직 끝나지 않은 기간입니다. 지금까지의 출석 기록으로 계산했어요. (정산은 마지막 주(화요일)가 끝난 뒤에 하는 것을 권장합니다)</div>') + (dm.missing.length ? '<div style="font-size:0.76rem; color:#d35400; margin-top:3px;">⚠️ 서버 배정이 올라와 있지 않은 주: ' + esc(dm.missing.join(', ')) + ' — 이 주의 보스는 모든 서버를 대상으로 계산했어요. 서버 배정 화면에서 배정을 올리면 자동으로 정확해집니다. (🔄 다시 계산)</div>' : '');
     const detRows = getUsers().map(u => ({ u: u, st: dm.stats[String(u.id)] })).filter(x => x.st && x.st.total > 0).sort((a, b) => b.st.rate - a.st.rate || koCmp(a.u.name, b.u.name));
     const weekDetail = detRows.length ? `<details style="margin-top:6px; font-size:0.78rem; color:#7f8c8d;"><summary style="cursor:pointer;">📊 사람별 주차 내역 보기 (왜 이 출석률인지)</summary><div style="margin-top:4px; max-height:260px; overflow-y:auto; line-height:1.75;">${detRows.map(x => { const parts = (dm.weekMeta || []).map(w => { const c = (x.st.weeks || {})[w.start]; return c && c.total ? md(new Date(w.start + 'T00:00:00')) + '주 ' + r1(c.rate) + '% (' + c.present + '/' + c.total + ')' : ''; }).filter(Boolean).join(' · '); return `<div><b style="color:#2c3e50;">${esc(x.u.name)}</b> ${r1(x.st.rate)}% <span style="color:#95a5a6;">(${x.st.weeksUsed}주 평균)</span> <span style="color:#95a5a6;">— ${parts}</span></div>`; }).join('')}</div></details>` : '';
     const medal = ['🥇', '🥈', '🥉'], tieCount = {};
@@ -3679,7 +3729,7 @@ function renderAttendBox() {
         <div style="background:#f0fff4; border:1px solid #a9dfbf; border-radius:8px; padding:10px 12px; font-size:0.84rem; line-height:1.65;">
             <div>분배 누적금 <b>${fmt(c.total)} ${UNIT}</b> → 출석률 <b>${r1(c.minRate)}% 이상</b> <b>${c.N}명</b>을 ${c.payN < c.N || !c.thirds ? '상위 <b>' + c.payN + '명(동점 포함)</b>을 3그룹으로 나눠' : '<b>3그룹</b>으로 나눠'} 그룹별로 차등 분배</div>
             ${c.tierInfo.map(t => `<div>${medal[t.index] || '▪️'} <b>${t.group}그룹</b>${t.members.length ? ' (' + (t.from === t.to ? t.from : t.from + '~' + t.to) + '등)' : ''} · ${r1(t.pct)}% (${fmt(t.pool)}) → ${t.members.length ? '<b>' + t.members.length + '명</b> · 1인당 <b style="color:#27ae60;">' + range(t.per) + '</b>' : '<span style="color:#c0392b;">해당 없음</span>'}</div>`).join('')}
-            <div style="font-size:0.74rem; color:#7f8c8d; margin-top:3px;">출석률 기준: <b>${esc(dm.label)}</b> (수 ${esc(md(new Date(dm.from + 'T00:00:00')))} ~ 화 ${esc(md(new Date(dm.to + 'T00:00:00')))} · ${dm.weeks}주 평균) · ${hm} 계산${exNames.length ? ' · 출석률에서 제외한 보스: ' + esc(exNames.join(', ')) : ''}${monthNote}<br>월 출석률은 그 달 각 주의 출석률(%)을 더해서 주 수로 나눈 평균입니다 (그 주에 대상 보스가 없던 사람은 그 주를 뺍니다). 아직 진행하지 않은 보스는 계산하지 않습니다. 순위는 출석률이 높은 순입니다. 점수(출석률)가 같으면 공동 등수이고 같은 금액을 받습니다. 같은 그룹은 균등하게 나누고, 높은 그룹이 낮은 그룹보다 더 받습니다.</div>
+            <div style="font-size:0.74rem; color:#7f8c8d; margin-top:3px;">출석률 기준: <b>${esc(dm.label)}</b> (수 ${esc(md(new Date(dm.from + 'T00:00:00')))} ~ 화 ${esc(md(new Date(dm.to + 'T00:00:00')))} · ${dm.weeks}주 평균) · ${hm} 계산${exNames.length ? ' · 출석률에서 제외한 보스: ' + esc(exNames.join(', ')) : ''}${monthNote}<br>기준 기간의 출석률은 그 기간 각 주의 출석률(%)을 더해서 주 수로 나눈 평균입니다 (그 주에 대상 보스가 없던 사람은 그 주를 뺍니다). 아직 진행하지 않은 보스는 계산하지 않습니다. 순위는 출석률이 높은 순입니다. 점수(출석률)가 같으면 공동 등수이고 같은 금액을 받습니다. 같은 그룹은 균등하게 나누고, 높은 그룹이 낮은 그룹보다 더 받습니다.</div>
             <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">${actBtn('🔄 다시 계산', 'Settle.distRecalc()', '#5D6D7E')}${isAdmin ? actBtn('⚙️ 분배 기준', 'Settle.openDistSettings()', '#8e44ad') : ''}</div>
         </div>
         ${c.rows.length ? `<div style="max-height:320px; overflow-y:auto; border:1px solid #eee; border-radius:8px; margin-top:8px;">
@@ -3810,14 +3860,14 @@ function initDistAdmin() {                                     // "출석률 설
 async function saveRankSettlement() {                          // [분배 완료]
     if (!(await requireManage())) return;
     if (state.distBusy || !state.distMonth) { alert('출석률을 불러오는 중입니다. 잠시 뒤에 다시 눌러 주세요.'); return; }
-    const dm = state.distMonth, c = rankCurrent(), items = c.items, total = c.total, pays = c.rows.filter(r => r.amount > 0), month = dm.key;          // 분배 기준 월 = 출석률을 계산한 달 (예: 12월 2일에 11월분을 정산하면 11월 분배)
+    const dm = state.distMonth, c = rankCurrent(), items = c.items, total = c.total, pays = c.rows.filter(r => r.amount > 0), month = periodMonthKey(dm.key);          // 분배 기준 월 = 출석률을 계산한 달 (예: 12월 2일에 11월분을 정산하면 11월 분배)
     if (!items.length) { alert('정산할 아이템이 없습니다. (이미 정산되었을 수 있습니다)'); return; }
     if (c.errors.length) { alert(c.errors[0]); return; }
     if (!pays.length) { alert('받을 사람이 없습니다. 출석률 기준을 낮춰 주세요.'); return; }
     if (!c.balanced) { alert('금액 계산이 맞지 않습니다. (배분 합계 ' + fmt(c.paid) + ' + 미배분 ' + fmt(c.unallocated) + ' ≠ 총액 ' + fmt(total) + ')'); return; }
     if (c.unallocated > 0 && !confirm(`미배분 금액이 ${fmt(c.unallocated)} ${UNIT} 있습니다. (해당하는 사람이 없는 그룹의 몫)\n이 금액은 누구에게도 지급되지 않습니다. 그대로 분배를 완료할까요?`)) return;
-    if (!dm.done && !confirm(`${monthLabel(month)}은(는) 아직 끝나지 않은 달입니다. (마지막 주가 ${md(new Date(dm.to + 'T00:00:00'))} 화요일에 끝납니다)\n지금까지의 기록으로 분배를 완료할까요?`)) return;
-    if (!confirm(`${monthLabel(month)} 분배를 완료할까요?\n출석률은 ${monthLabel(month)}(${dm.weeks}주, 수 ${md(new Date(dm.from + 'T00:00:00'))} ~ 화 ${md(new Date(dm.to + 'T00:00:00'))}) 각 주 출석률의 평균 기준입니다.\n분배 누적금 ${fmt(total)} ${UNIT}을(를) 출석률 ${Math.round(c.minRate * 10) / 10}% 이상 ${pays.length}명에게 그룹별로 나눕니다.\n${c.tierInfo.filter(t => t.members.length).map(t => '· ' + t.group + '그룹 ' + (Math.round(t.pct * 10) / 10) + '% (' + fmt(t.pool) + ') → ' + t.members.length + '명').join('\n')}\n(분배 완료 후 분배 누적금은 0이 되고, 같은 아이템은 다시 정산되지 않습니다)`)) return;
+    if (!dm.done && !confirm(`${dm.label}은(는) 아직 끝나지 않은 기간입니다. (마지막 주가 ${md(new Date(dm.to + 'T00:00:00'))} 화요일에 끝납니다)\n지금까지의 기록으로 분배를 완료할까요?`)) return;
+    if (!confirm(`${dm.custom ? dm.label : monthLabel(month)} 분배를 완료할까요?\n출석률은 ${dm.custom ? dm.label : monthLabel(month)}(${dm.weeks}주, 수 ${md(new Date(dm.from + 'T00:00:00'))} ~ 화 ${md(new Date(dm.to + 'T00:00:00'))}) 각 주 출석률의 평균 기준입니다.\n분배 누적금 ${fmt(total)} ${UNIT}을(를) 출석률 ${Math.round(c.minRate * 10) / 10}% 이상 ${pays.length}명에게 그룹별로 나눕니다.\n${c.tierInfo.filter(t => t.members.length).map(t => '· ' + t.group + '그룹 ' + (Math.round(t.pct * 10) / 10) + '% (' + fmt(t.pool) + ') → ' + t.members.length + '명').join('\n')}\n(분배 완료 후 분배 누적금은 0이 되고, 같은 아이템은 다시 정산되지 않습니다)`)) return;
     try {
         const fresh = await Promise.all(items.map(i => db.ref('boss_storage/' + i.id + '/settledId').once('value')));       // 다른 사람이 먼저 정산했는지 서버 값으로 재확인
         if (fresh.some(x => x.val())) { alert('다른 사람이 이미 정산한 아이템이 포함되어 있습니다. 화면을 새로 연 뒤 다시 시도하세요.'); return; }
@@ -3830,7 +3880,7 @@ async function saveRankSettlement() {                          // [분배 완료
             id: sidv, createdAt: nowIso(), month: month, totalAmount: total, count: pays.length, mode: 'rank',
             items: items.map(i => ({ id: String(i.id), itemName: i.itemName, bossName: i.bossName, bossServer: i.bossServer || '', bossVariant: i.bossVariant || '', date: i.date, buyer: i.buyer, bidPrice: i.bidPrice })),
             recipients: recMap,
-            rank: { minRate: c.minRate, eligible: c.eligibleN, paidCap: c.payN, thirds: c.thirds, week: dm.label + ' (수 ' + md(new Date(dm.from + 'T00:00:00')) + ' ~ 화 ' + md(new Date(dm.to + 'T00:00:00')) + ' · ' + dm.weeks + '주)', basis: { type: 'month', avg: 'weekly', month: dm.key, from: dm.from, to: dm.to, weeks: dm.weeks }, method: 'tieAvg', tiers: c.tierInfo.map(t => ({ group: t.group, from: t.from, to: t.to, pct: t.pct, pool: t.pool, count: t.members.length })) }
+            rank: { minRate: c.minRate, eligible: c.eligibleN, paidCap: c.payN, thirds: c.thirds, week: dm.label + ' (수 ' + md(new Date(dm.from + 'T00:00:00')) + ' ~ 화 ' + md(new Date(dm.to + 'T00:00:00')) + ' · ' + dm.weeks + '주)', basis: { type: dm.custom ? 'custom' : 'month', avg: 'weekly', month: month, from: dm.from, to: dm.to, weeks: dm.weeks }, method: 'tieAvg', tiers: c.tierInfo.map(t => ({ group: t.group, from: t.from, to: t.to, pct: t.pct, pool: t.pool, count: t.members.length })) }
         };
         if (c.unallocated) record.unallocated = c.unallocated;
         const updates = {};
@@ -3839,7 +3889,7 @@ async function saveRankSettlement() {                          // [분배 완료
         await db.ref().update(updates);
         closeCalc();
         renderCalcActions();
-        alert('✅ ' + monthLabel(month) + ' 분배가 완료되었습니다.\n분배 누적금이 0으로 바뀌었어요.');
+        alert('✅ ' + (dm.custom ? dm.label : monthLabel(month)) + ' 분배가 완료되었습니다.\n분배 누적금이 0으로 바뀌었어요.');
         showHistory();
     } catch (e) {
         alert('❌ 분배 저장 실패: ' + e.message);
@@ -5450,7 +5500,7 @@ window.Settle = {
     onDropTargetChange, refreshDropBox: () => syncDropBox(true), onVariantChange, openVariants, addVariantRow, removeVariantRow, saveVariants, resetVariants, onItemSelect, addDrop, toggleDelivered, deleteDrop, confirmDelivery, deleteUndelivered, reloadUndelivered, adminOnBossChange, adminAddItems, adminDeleteItem, adminMoveSlot, adminDeleteSlot,
     setStorageFilter, setStorageServer, openAuction, confirmAuction, unsell, deleteStorage,
     openManagers, filterManagerRows, saveManagers,
-    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, statsSetWeek, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
+    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
     showHistory, hideHistory, toggleReceived, cancelSettlement,
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices

@@ -564,7 +564,17 @@ function normalizeStatus(data) {
 //   allowed: 지금 출석 체크가 가능한지
 //   status: 'present' (보스 시간 10분 전 ~ 보스 시작 시간) | null
 //   message: 사용자 안내 문구
-function getAttendanceTimeStatus(bossTimeStr, nowOverride) {
+// 보스별 출석 가능 시간: 시작 몇 분 전부터(attendBefore, 기본 10) ~ 시작 몇 분 뒤까지(attendAfter, 기본 0). 설정이 없으면 예전과 같음.
+function bossWindow(boss) {
+    const b = boss ? Number(boss.attendBefore) : NaN, f = boss ? Number(boss.attendAfter) : NaN;
+    return { before: (isFinite(b) && b >= 0) ? Math.floor(b) : 10, after: (isFinite(f) && f >= 0) ? Math.floor(f) : 0 };
+}
+function attendWindowText(boss) {                    // 예: "보스 시간 10분 전부터 보스 시작 시간까지" / "보스 시간 20분 전부터 보스 시작 5분 뒤까지"
+    const w = bossWindow(boss);
+    return `보스 시간 ${w.before}분 전부터 ` + (w.after > 0 ? `보스 시작 ${w.after}분 뒤까지` : '보스 시작 시간까지');
+}
+const ATTEND_WINDOW_GENERIC = '각 보스의 출석 가능 시간에만 가능합니다 (기본: 보스 시간 10분 전부터 보스 시작 시간까지)';
+function getAttendanceTimeStatus(bossTimeStr, nowOverride, boss) {
     if (!bossTimeStr || typeof bossTimeStr !== 'string') {
         return { allowed: false, status: null, message: '보스 시간 정보 없음' };
     }
@@ -578,22 +588,23 @@ function getAttendanceTimeStatus(bossTimeStr, nowOverride) {
         return { allowed: false, status: null, message: '시간 형식 오류' };
     }
     
-    // 분 단위로 비교 (초는 무시): 보스 시간 10분 전 ~ 보스 시작 시간(그 분이 끝날 때까지)만 출석 가능. 지각 없음.
+    // 분 단위로 비교 (초는 무시): 보스 시간 N분 전 ~ 보스 시작 M분 뒤(그 분이 끝날 때까지)만 출석 가능 (기본 10분 전 ~ 시작 시간). 지각 없음.
+    const win = bossWindow(boss);
     const now = nowOverride || new Date();
     const diffMin = (now.getHours() * 60 + now.getMinutes()) - (h * 60 + m); // 양수: 보스 시간 지남
     
-    // 10분 전보다 이전: 출석 불가
-    if (diffMin < -10) {
-        const remain = -diffMin - 10;
-        return { allowed: false, status: null, message: `출석 시작까지 ${remain}분 남음 (${bossTimeStr} 10분 전부터 가능)` };
+    // 출석 시작 전: 출석 불가
+    if (diffMin < -win.before) {
+        const remain = -diffMin - win.before;
+        return { allowed: false, status: null, message: `출석 시작까지 ${remain}분 남음 (${bossTimeStr} ${win.before}분 전부터 가능)` };
     }
     
-    // 보스 시작 시간이 지남: 출석 종료
-    if (diffMin > 0) {
-        return { allowed: false, status: null, message: `출석 종료됨 (${bossTimeStr} 보스 시작 시간까지만 가능, ${diffMin}분 지남)` };
+    // 출석 가능 시간이 지남: 출석 종료
+    if (diffMin > win.after) {
+        return { allowed: false, status: null, message: win.after > 0 ? `출석 종료됨 (${bossTimeStr} 보스 시작 ${win.after}분 뒤까지만 가능, ${diffMin - win.after}분 지남)` : `출석 종료됨 (${bossTimeStr} 보스 시작 시간까지만 가능, ${diffMin}분 지남)` };
     }
     
-    // -10분 ~ 보스 시작 시간: 출석 가능 (출석으로 단일 처리)
+    // 출석 가능 시간 안: 출석 가능 (출석으로 단일 처리)
     return { allowed: true, status: 'present', message: '⭕ 출석 처리됩니다' };
 };
 
@@ -661,8 +672,9 @@ function getCurrentBoss() {
         const scheduleTime = hours * 60 + minutes;
         const diff = scheduleTime - currentTime; // 양수: 아직 시간 안됨, 음수: 시간 지남
         
-        // 10분 전부터 보스 시작 시간까지 (diff: 보스까지 남은 분 0 ~ 10)
-        if (diff >= 0 && diff <= 10 && Math.abs(diff) < minDiff) {
+        // 보스별 출석 가능 시간 안 (기본: 10분 전부터 보스 시작 시간까지, diff: 보스까지 남은 분)
+        const win = bossWindow(s);
+        if (diff <= win.before && diff >= -win.after && Math.abs(diff) < minDiff) {
             minDiff = Math.abs(diff);
             closestBoss = s;
         }
@@ -741,12 +753,13 @@ async function renderTodaySchedules() {
 
             // 상태 계산
             let statusBadge, cardStyle, timeColor;
-            if (diff >= -10 && diff <= 0) {
-                // 진행 중 (보스 시간 10분 전 ~ 보스 시작 시간)
+            const bwin = bossWindow(s);
+            if (diff >= -bwin.before && diff <= bwin.after) {
+                // 진행 중 (보스별 출석 가능 시간, 기본 보스 시간 10분 전 ~ 보스 시작 시간)
                 statusBadge = `<span style="background:#16a085;color:white;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:bold;">⭕ 진행 중</span>`;
                 cardStyle = `background:#e8faf4; border:2px solid #16a085; box-shadow:0 2px 8px rgba(22,160,133,0.2);`;
                 timeColor = '#16a085';
-            } else if (diff < -10) {
+            } else if (diff < -bwin.before) {
                 statusBadge = `<span style="background:#ecf0f1;color:#7f8c8d;padding:2px 8px;border-radius:12px;font-size:0.75rem;">⏸ 대기</span>`;
                 cardStyle = `background:white; border:1px solid #e0e0e0;`;
                 timeColor = '#2c3e50';
@@ -808,12 +821,12 @@ async function renderTodaySchedules() {
         if (bossCard) bossCard.innerHTML = `
             <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:12px; height:100%; display:flex; flex-direction:column; justify-content:center;">
                 <p style="color:#7f8c8d; margin:0; font-size:0.85rem; font-weight:bold;">진행 중인 보스 없음</p>
-                <p style="color:#95a5a6; margin:4px 0 0; font-size:0.78rem;">보스 10분 전부터 보스 시작 시간까지 출석 가능</p>
+                <p style="color:#95a5a6; margin:4px 0 0; font-size:0.78rem;">보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)</p>
             </div>`;
         return;
     }
 
-    const timeStatus = getAttendanceTimeStatus(currentBoss.time, getEffectiveNow());
+    const timeStatus = getAttendanceTimeStatus(currentBoss.time, getEffectiveNow(), currentBoss);
     const isMyBoss = isMyServerSchedule(currentBoss);
 
     // 담당 서버 배지 — weekAssignCache 기준 (구 assignedServers 폴백)
@@ -892,7 +905,7 @@ function autoMarkAbsent(boss) {
     if (!boss) return;
     if (testModeOverride) return; // 🧪 테스트 모드에서는 실제 출석 데이터를 건드리지 않음
 
-    const timeStatus = getAttendanceTimeStatus(boss.time);
+    const timeStatus = getAttendanceTimeStatus(boss.time, undefined, boss);
     
     // 출석 시간이 아직 종료되지 않았으면 리턴
     if (timeStatus.allowed) return;
@@ -903,8 +916,8 @@ function autoMarkAbsent(boss) {
     const bossTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
     const diffMin = (now.getTime() - bossTime.getTime()) / 60000;
     
-    // 보스 시작 시간이 지난 뒤부터 자동 불참 처리
-    if (diffMin <= 0) return;
+    // 보스별 출석 가능 시간이 끝난 뒤부터 자동 불참 처리 (기본: 보스 시작 시간이 지난 뒤)
+    if (diffMin <= bossWindow(boss).after) return;
     
     const today = formatLocalDate(now);
     const attendanceKey = `${today}_${boss.id}`;
@@ -1395,7 +1408,7 @@ function filterAttendanceTable() {
 // 수동 모드(currentScheduleDate=선택된 과거 날짜): requestedStatus 그대로 저장 (관리자 수정용)
 function updateAttendance(userId, requestedStatus, targetServer) {
     if (!currentScheduleId) {
-        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 보스 시간 10분 전부터 보스 시작 시간까지만 가능합니다.');
+        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.');
         return;
     }
 
@@ -1414,9 +1427,9 @@ function updateAttendance(userId, requestedStatus, targetServer) {
             alert('보스 정보를 찾을 수 없습니다. 페이지를 새로고침해주세요.');
             return;
         }
-        const timeStatus = getAttendanceTimeStatus(boss.time);
+        const timeStatus = getAttendanceTimeStatus(boss.time, undefined, boss);
         if (!timeStatus.allowed) {
-            alert(`⚠️ ${timeStatus.message}\n\n출석은 보스 시간 10분 전부터 보스 시작 시간까지만 가능합니다.`);
+            alert(`⚠️ ${timeStatus.message}\n\n출석은 ${attendWindowText(boss)}만 가능합니다.`);
             return;
         }
         // 시간으로 자동 결정 — 출석 가능 시간 안은 모두 출석(present)
@@ -1666,6 +1679,7 @@ function renderSchedulesList() {
                             <span style="display: inline-block;">
                                 🕐 ${s.time}
                             </span>
+                            ${(() => { const w = bossWindow(s); return (w.before !== 10 || w.after !== 0) ? `<span style="display: inline-block; margin-left: 12px; color:#d35400; font-weight:bold;">⏱ 출석 ${w.before}분 전 ~ ${w.after > 0 ? '시작 ' + w.after + '분 뒤' : '시작 시각'}</span>` : ''; })()}
                         </div>
                         ${s.description ? `<div style="color: #95a5a6; font-size: 0.85rem; margin-top: 5px;">${s.description}</div>` : ''}
                     </div>
@@ -1691,6 +1705,8 @@ function showAddScheduleModal() {
     document.getElementById('schedule-day').value = '1';
     document.getElementById('schedule-time').value = '20:00';
     document.getElementById('schedule-desc').value = '';
+    document.getElementById('schedule-attend-before').value = '10';
+    document.getElementById('schedule-attend-after').value = '0';
     // 새로 만들 때는 요일을 여러 개 한 번에 고를 수 있음 (체크한 요일마다 스케줄이 하나씩 생김)
     setScheduleDayMode(true);
     document.getElementById('modal-schedule').classList.add('active');
@@ -1704,6 +1720,8 @@ function editSchedule(schedule) {
     document.getElementById('schedule-day').value = schedule.dayOfWeek;
     document.getElementById('schedule-time').value = schedule.time;
     document.getElementById('schedule-desc').value = schedule.description || '';
+    document.getElementById('schedule-attend-before').value = String(bossWindow(schedule).before);
+    document.getElementById('schedule-attend-after').value = String(bossWindow(schedule).after);
     setScheduleDayMode(false);                       // 수정은 스케줄 하나(요일 하나)만
     document.getElementById('modal-schedule').classList.add('active');
 };
@@ -1752,6 +1770,12 @@ function saveSchedule() {
         return;
     }
     
+    // 이 보스의 출석 가능 시간 (시작 몇 분 전부터 · 시작 몇 분 뒤까지)
+    const rawBefore = document.getElementById('schedule-attend-before').value.trim(), rawAfter = document.getElementById('schedule-attend-after').value.trim();
+    const attendBefore = rawBefore === '' ? 10 : Number(rawBefore), attendAfter = rawAfter === '' ? 0 : Number(rawAfter);
+    if (!Number.isInteger(attendBefore) || attendBefore < 0 || attendBefore > 120) { alert('출석 시작은 시작 0~120분 전 사이의 정수로 입력해주세요.'); return; }
+    if (!Number.isInteger(attendAfter) || attendAfter < 0 || attendAfter > 60) { alert('출석 마감은 시작 0~60분 뒤 사이의 정수로 입력해주세요.'); return; }
+    
     const multiBox = document.getElementById('schedule-days-multi');
     if (!editingId && multiBox && multiBox.style.display !== 'none') {
         // 새로 만들기: 체크한 요일마다 스케줄을 하나씩 만듦
@@ -1766,7 +1790,7 @@ function saveSchedule() {
         days.forEach(d => {
             if (schedules.some(s => norm(s.name) === norm(name) && Number(s.dayOfWeek) === d && s.time === time)) { skipped.push(d); return; }   // 같은 이름·요일·시간은 건너뜀
             const sid = `schedule_${stamp}_${d}`;
-            updates[`boss_schedules/${sid}`] = { id: sid, name: name, dayOfWeek: d, time: time, description: desc, isActive: true, createdAt: new Date().toISOString() };
+            updates[`boss_schedules/${sid}`] = { id: sid, name: name, dayOfWeek: d, time: time, description: desc, attendBefore: attendBefore, attendAfter: attendAfter, isActive: true, createdAt: new Date().toISOString() };
             made.push(d);
         });
         if (!made.length) {
@@ -1790,6 +1814,8 @@ function saveSchedule() {
         dayOfWeek: day,
         time: time,
         description: desc,
+        attendBefore: attendBefore,
+        attendAfter: attendAfter,
         isActive: true,
         createdAt: new Date().toISOString()
     };
@@ -5265,7 +5291,7 @@ function quickAttendanceByName(name, slotId) {
         return;
     }
     if (!currentScheduleId) {
-        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 보스 시간 10분 전부터 보스 시작 시간까지만 가능합니다.');
+        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.');
         return;
     }
 
@@ -5382,7 +5408,7 @@ function performLinkAttendance(targetName) {
         window.history.replaceState({}, document.title, window.location.pathname);
         return;
     }
-    const timeStatus = getAttendanceTimeStatus(boss.time);
+    const timeStatus = getAttendanceTimeStatus(boss.time, undefined, boss);
     if (!timeStatus.allowed) {
         showLinkNotification(timeStatus.message, false);
         window.history.replaceState({}, document.title, window.location.pathname);
@@ -5448,7 +5474,7 @@ function copyAttendanceLinkForName(name) {
     const link = generateAttendanceLinkForName(name);
     
     navigator.clipboard.writeText(link).then(() => {
-        alert(`✅ "${name}" 님의 출석 링크가 복사되었습니다!\n\n${link}\n\n링크 클릭 시 보스 시간 10분 전부터 보스 시작 시간까지만 출석 처리됩니다.`);
+        alert(`✅ "${name}" 님의 출석 링크가 복사되었습니다!\n\n${link}\n\n링크 클릭 시 각 보스의 출석 가능 시간(기본 보스 시간 10분 전부터 보스 시작 시간까지)에만 출석 처리됩니다.`);
     }).catch(() => {
         prompt('링크를 복사하세요:', link);
     });
