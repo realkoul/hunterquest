@@ -625,6 +625,15 @@
         </div>
         <label>시간:</label>
         <input type="time" id="schedule-time">
+            <label>출석 가능 시간 (이 보스만 따로 정하기):</label>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:4px;">
+                <span style="font-size:0.9rem;">시작</span>
+                <input type="number" id="schedule-attend-before" min="0" max="120" step="1" value="10" style="width:72px; margin:0;">
+                <span style="font-size:0.9rem;">분 전부터 ~ 시작</span>
+                <input type="number" id="schedule-attend-after" min="0" max="60" step="1" value="0" style="width:72px; margin:0;">
+                <span style="font-size:0.9rem;">분 뒤까지</span>
+            </div>
+            <div style="font-size:0.78rem; color:#7f8c8d; line-height:1.5; margin-bottom:6px;">기본은 <b>10분 전부터 보스 시작 시각까지</b>(0분 뒤)입니다. 예) 20분 전 · 5분 뒤로 하면 그 보스만 시작 20분 전부터 시작 5분 뒤까지 출석할 수 있어요. 출석이 끝나면 안 누른 사람은 자동으로 불참 처리됩니다.</div>
         <label>설명 (선택):</label>
         <input type="text" id="schedule-desc" placeholder="예: 발루나">
         <div style="display:flex; gap:10px; margin-top:20px;">
@@ -653,8 +662,8 @@
                 <option value="">선택하세요...</option>
                 <option value="jingir">진기르</option>
                 <option value="pandora">판도라</option>
-                <option value="support">지원</option>
             </select>
+            <p style="font-size:0.78rem; color:#7f8c8d; margin:6px 0 0; line-height:1.5;">서버는 진기르 / 판도라 중에서 정해요. 지원조는 추가한 뒤 관리 탭의 <b>지원조 명단 관리</b>에서 정합니다.</p>
         </div>
         
         <div style="display: flex; gap: 10px;">
@@ -686,7 +695,6 @@
                 <option value="">선택하세요...</option>
                 <option value="jingir">진기르</option>
                 <option value="pandora">판도라</option>
-                <option value="support">지원</option>
             </select>
         </div>
         
@@ -841,7 +849,7 @@
         <p style="color: #7f8c8d; margin-bottom: 18px; line-height: 1.6; font-size: 0.9rem;">
             여러 캐릭터를 운영하는 경우 1~5번 슬롯에 등록하세요.<br>
             등록된 이름은 출석 체크 리스트 최상단에 표시되며, 빠른 출석 기능을 사용할 수 있습니다.<br>
-            <span style="color: #c0392b; font-size: 0.85rem;">※ 출석은 보스 시간 10분 전부터 보스 시작 시간까지만 가능합니다</span>
+            <span style="color: #c0392b; font-size: 0.85rem;">※ 출석은 각 보스의 출석 가능 시간에만 가능합니다 (기본: 보스 시간 10분 전부터 보스 시작 시간까지)</span>
         </p>
         <div id="my-name-slots" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
             <!-- 5개 슬롯이 JS로 채워짐 -->
