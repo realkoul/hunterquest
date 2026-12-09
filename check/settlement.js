@@ -2775,14 +2775,105 @@ function statsWeekRange(off) {
 }
 function updateStatsWeekUi() {
     const sel = $('stats-week-select');
-    if (sel && sel.value !== String(state.statsOff)) sel.value = String(state.statsOff);
+    if (!isAdmin && (state.statsPeriod || state.statsCustomOpen)) { state.statsPeriod = null; state.statsCustomOpen = false; }      // 관리자가 아니면 기간 보기는 없음
+    if (sel) {
+        const has = sel.querySelector('option[value="custom"]');
+        if (isAdmin && !has) { const o = document.createElement('option'); o.value = 'custom'; o.textContent = '✏️ 기간 직접 설정 (관리자)'; sel.appendChild(o); }
+        else if (!isAdmin && has) has.remove();
+        const want = (state.statsPeriod || state.statsCustomOpen) ? 'custom' : String(state.statsOff);
+        if (sel.value !== want) sel.value = want;
+    }
+    const pb = $('stats-period-box');
+    if (pb) pb.style.display = (isAdmin && (state.statsPeriod || state.statsCustomOpen)) ? 'flex' : 'none';
     const sp = document.querySelector('#tab-stats h2 span');
-    if (sp) sp.textContent = '(' + (state.statsOff === 0 ? '이번 주 ' : state.statsOff === 1 ? '지난 주 ' : state.statsOff + '주 전 ') + statsWeekRange(state.statsOff) + ')';
+    if (sp) sp.textContent = state.statsPeriod ? '(' + state.statsPeriod.label + ')' : '(' + (state.statsOff === 0 ? '이번 주 ' : state.statsOff === 1 ? '지난 주 ' : state.statsOff + '주 전 ') + statsWeekRange(state.statsOff) + ')';
 }
-function statsSetWeek(v) {                                       // 주 선택: 다시 계산해서 화면을 바꿈
+function statsSetWeek(v) {                                       // 주 선택: 다시 계산해서 화면을 바꿈 ("기간 직접 설정"은 관리자만)
+    if (v === 'custom') {
+        if (!isAdmin) { updateStatsWeekUi(); return; }
+        state.statsCustomOpen = true;
+        const f = $('stats-period-from'), t = $('stats-period-to');
+        if (f && !f.value) { const ws = getWeekStart(), a = new Date(ws); a.setDate(ws.getDate() - 21); const z = new Date(ws); z.setDate(ws.getDate() + 6); f.value = ymd(a); if (t) t.value = ymd(z); }          // 처음 열면 이번 주를 포함한 4주를 채워 둠
+        updateStatsWeekUi();
+        return;
+    }
+    const had = !!state.statsPeriod;
+    state.statsPToken = (state.statsPToken || 0) + 1; state.statsPeriod = null; state.statsCustomOpen = false;
     state.statsOff = Math.max(0, Math.min(STATS_WEEKS - 1, Number(v) || 0));
     updateStatsWeekUi();
     if (typeof loadStats === 'function') loadStats();
+}
+async function statsApplyPeriod() {                              // [적용]: 시작일이 속한 주부터 종료일이 속한 주(수~화)까지의 평균 출석률 (관리자 전용)
+    if (!isAdmin) return;
+    const msg = $('stats-period-msg'), say = (t, bad) => { if (msg) { msg.textContent = t || ''; msg.style.color = bad ? '#c0392b' : '#7f8c8d'; } };
+    const a = $('stats-period-from') ? $('stats-period-from').value : '', b = $('stats-period-to') ? $('stats-period-to').value : '';
+    if (!a || !b) { say('시작일과 종료일을 모두 입력해 주세요.', true); return; }
+    if (a > b) { say('시작일이 종료일보다 늦습니다.', true); return; }
+    const key = 'custom|' + a + '|' + b, weeks = periodWeeks(key);
+    if (!weeks.length) { say('기간이 올바르지 않습니다.', true); return; }
+    if (weeks.length > 53) { say('기간이 너무 깁니다. (최대 53주, 약 1년)', true); return; }
+    const token = state.statsPToken = (state.statsPToken || 0) + 1;
+    say('불러오는 중…');
+    try {
+        const keys = [], docs = {}, to = weeks[weeks.length - 1].end;
+        for (let d = new Date(weeks[0].s); ymd(d) <= to; d.setDate(d.getDate() + 1)) { const k = sunKeyOf(ymd(d)); if (!keys.includes(k)) keys.push(k); }
+        await Promise.all(keys.map(async k => { docs[k] = (await db.ref('boss_schedule_assignments/' + k).once('value')).val() || {}; }));        // 그 기간이 걸치는 일~토 주의 서버 배정 (분배 정산과 같은 방식)
+        if (token !== state.statsPToken || !isAdmin) return;
+        const label = '직접 설정 수 ' + md(weeks[0].s) + ' ~ 화 ' + md(weeks[weeks.length - 1].e) + ' · ' + weeks.length + '주';
+        state.statsPeriod = { key: key, from: weeks[0].start, to: to, weeks: weeks.map(w => ({ start: w.start, end: w.end })), docs: docs, label: label, unfinished: !periodDone(key) };
+        state.statsOff = 0; state.statsCustomOpen = true;
+        updateStatsWeekUi();
+        say(label.replace('직접 설정 ', '') + (state.statsPeriod.unfinished ? ' (끝나지 않은 주가 있어요)' : '') + ' — 주별 출석률을 더해 주 수로 나눈 평균', false);
+        if (typeof loadStats === 'function') loadStats();
+    } catch (e) {
+        if (token === state.statsPToken) say('❌ 불러오지 못했습니다: ' + (e && e.message ? e.message : '알 수 없는 오류'), true);
+    }
+}
+function applyPeriodStats(res, data, us, ts, sp) {                // 관리자가 고른 기간: 주마다 구한 출석률(%)의 평균 (분배 정산과 같은 계산)
+    const raw = filterExcluded(data, sp.from, sp.to);
+    const recs = buildRecs(raw, sp.from, sp.to, sp.docs, (date) => ymd(getWeekStart(new Date(date + 'T00:00:00'))));
+    const grp = {}, perWeek = {}, detail = {};
+    recs.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
+    Object.keys(grp).forEach(g => { perWeek[g] = personRatesCore(grp[g], us, ts); });
+    (us || []).forEach(u => {
+        const uid = String(u.id), st = res.userStats[uid];
+        if (!st) return;
+        const wk = {};
+        let present = 0, total = 0, sum = 0, n = 0;
+        Object.keys(perWeek).sort().forEach(g => { const x = perWeek[g][uid]; if (!x || !x.total) return; const rt = x.present / x.total * 100; wk[g] = { present: x.present, total: x.total, rate: rt }; present += x.present; total += x.total; sum += rt; n++; });
+        st.present = present; st.absent = total - present; st.total = total; st.serverTotal = total;
+        st.rate = (n ? sum / n : 0).toFixed(1);
+        detail[st.userName] = { weeks: wk, weeksUsed: n, rate: n ? sum / n : 0 };
+    });
+    const m = {};
+    ['jingir', 'pandora', 'support'].forEach(sv => { m[sv] = recs.filter(x => x.assigned.length === 0 || x.assigned.includes(sv)).length; });
+    res.totalSchedules = recs.length; res.serverTotalMap = m;
+    res.periodMeta = { label: sp.label, weekMeta: sp.weeks, unfinished: sp.unfinished };
+    res.periodDetail = detail;
+}
+function renderPeriodDetail(stats) {                              // 표 아래에 접어 둔 "사람별 주차 내역" (분배 정산 창과 같은 모양) + 제목 표시
+    const tb = $('stats-tbody'), card = tb ? tb.closest('.card') : null, m = stats && stats.periodMeta;
+    const spans = document.querySelectorAll('#tab-stats h2 span'), sp2 = spans[1];
+    let box = $('stats-period-detail');
+    if (sp2 && sp2.dataset.orig === undefined) sp2.dataset.orig = sp2.textContent;
+    if (!m || !isAdmin) {
+        if (box) box.remove();
+        if (sp2 && sp2.dataset.orig !== undefined) sp2.textContent = sp2.dataset.orig;
+        return;
+    }
+    if (spans[0]) spans[0].textContent = '(' + m.label + ')';
+    if (sp2) sp2.textContent = '(선택한 기간 평균 출석률, 총 출석 횟수 기준)';
+    if (!card) return;
+    const r1 = (x) => Math.round(Number(x) * 10) / 10;
+    const names = Array.from(tb.querySelectorAll('tr')).map(tr => tr.children[1] ? tr.children[1].textContent.trim() : '').filter(Boolean);
+    const lines = names.map(nm => {
+        const d = (stats.periodDetail || {})[nm];
+        if (!d) return '';
+        const parts = m.weekMeta.map(w => { const c = d.weeks[w.start]; return c && c.total ? md(new Date(w.start + 'T00:00:00')) + '주 ' + r1(c.rate) + '% (' + c.present + '/' + c.total + ')' : ''; }).filter(Boolean).join(' · ');
+        return '<div><b style="color:#2c3e50;">' + esc(nm) + '</b> ' + (d.weeksUsed ? r1(d.rate) + '% <span style="color:#95a5a6;">(' + d.weeksUsed + '주 평균)</span> <span style="color:#95a5a6;">— ' + parts + '</span>' : '<span style="color:#95a5a6;">기간 안에 대상 보스 기록이 없어요</span>') + '</div>';
+    }).join('');
+    if (!box) { box = document.createElement('div'); box.id = 'stats-period-detail'; card.appendChild(box); }
+    box.innerHTML = '<details style="margin-top:10px; font-size:0.82rem; color:#7f8c8d;"><summary style="cursor:pointer; font-weight:bold;">📊 사람별 주차 내역 보기 (왜 이 출석률인지)</summary><div style="margin-top:6px; max-height:320px; overflow-y:auto; line-height:1.75;">' + (lines || '표시할 길드원이 없어요') + '</div></details>';
 }
 function initStatsWeek() {
     const tab = $('tab-stats'), card = tab ? tab.querySelector('.card') : null;
@@ -2792,12 +2883,16 @@ function initStatsWeek() {
     let opts = '';
     for (let i = 0; i < STATS_WEEKS; i++) opts += '<option value="' + i + '">' + (i === 0 ? '이번 주' : i === 1 ? '지난 주' : i + '주 전') + ' (' + statsWeekRange(i) + ')</option>';
     box.innerHTML = '<span style="font-size:0.84rem; font-weight:bold; color:#555;">📅 주 선택</span><select id="stats-week-select" onchange="Settle.statsSetWeek(this.value)" style="width:auto; margin:0; padding:6px 8px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.84rem;">' + opts + '</select><span style="font-size:0.74rem; color:#95a5a6;">지난 3주까지 볼 수 있어요</span>';
+    const pbox = document.createElement('div');                    // 관리자 전용: 기간 직접 설정
+    pbox.id = 'stats-period-box';
+    pbox.style.cssText = 'display:none; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 0 2px; font-size:0.82rem; color:#555;';
+    pbox.innerHTML = '<span>시작일</span><input type="date" id="stats-period-from" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.82rem;"><span>종료일</span><input type="date" id="stats-period-to" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.82rem;"><button type="button" onclick="Settle.statsApplyPeriod()" style="padding:6px 12px; border:none; border-radius:6px; background:#5d6d7e; color:white; font-weight:bold; cursor:pointer; font-size:0.82rem;">적용</button><span id="stats-period-msg" style="font-size:0.76rem; color:#7f8c8d;">시작일이 속한 주부터 종료일이 속한 주까지(수~화) 모두 포함해요 · 최대 53주</span>';
     const head = card.firstElementChild;                           // 제목 줄 바로 아래
-    if (head && head.nextSibling) card.insertBefore(box, head.nextSibling); else card.appendChild(box);
+    if (head && head.nextSibling) { card.insertBefore(box, head.nextSibling); card.insertBefore(pbox, box.nextSibling); } else { card.appendChild(box); card.appendChild(pbox); }
     let was = tab.classList.contains('active');
     new MutationObserver(() => {                                   // 통계 탭을 새로 열 때마다 이번 주부터 보여 줌
         const now = tab.classList.contains('active');
-        if (now && !was) { const had = state.statsOff > 0; state.statsOff = 0; updateStatsWeekUi(); if (had && typeof loadStats === 'function') loadStats(); }          // 지난 주를 보다가 나갔다 오면 이번 주로 되돌리고 표도 다시 계산 (표시와 숫자가 어긋나지 않게)
+        if (now && !was) { const had = state.statsOff > 0 || !!state.statsPeriod; state.statsOff = 0; state.statsPeriod = null; state.statsCustomOpen = false; state.statsPToken = (state.statsPToken || 0) + 1; updateStatsWeekUi(); if (had && typeof loadStats === 'function') loadStats(); }          // 지난 주를 보다가 나갔다 오면 이번 주로 되돌리고 표도 다시 계산 (표시와 숫자가 어긋나지 않게)
         was = now;
     }).observe(tab, { attributes: true, attributeFilter: ['class'] });
     updateStatsWeekUi();
@@ -2821,6 +2916,10 @@ function installTeamRules() {                                  // app.js 의 함
         let res;
         try { res = orig.call(this, d); } finally { if (swapped) users = saved; }
         try { applyPersonRates(res, d, saved || getUsers(), ts); } catch (e) { /* 계산이 실패하면 앱의 원래 값을 그대로 씀 */ }
+        const spx = state.statsPeriod;
+        if (spx && isAdmin && !state.statsForceCur && tabS && tabS.classList.contains('active') && res) {           // 관리자가 기간을 골랐을 때만: 그 기간의 주별 출석률 평균으로 덮어씀
+            try { applyPeriodStats(res, data, saved || getUsers(), ts, spx); } catch (e) { console.error('통계 기간 계산 실패', e); }
+        }
         if (off && res) {                                                                          // 지난 주: 위쪽 "총 출석 횟수"도 그 주 기록과 그 주의 서버 배정으로 다시 셈 (앱 원래 값은 이번 주 배정 기준)
             try {
                 const wsx = getWeekStart(), wex = new Date(wsx);
@@ -2833,6 +2932,8 @@ function installTeamRules() {                                  // app.js 의 함
         return res;
         } finally { if (off) window.getWeekStart = ogWs; }
     });
+    wrap('renderStats', (orig) => function (stats) { const r = orig.apply(this, arguments); try { renderPeriodDetail(stats); } catch (e) { /* 무시 */ } return r; });
+    wrap('applyMode', (orig) => function () { const r = orig.apply(this, arguments); try { updateStatsWeekUi(); } catch (e) { /* 무시 */ } return r; });
     wrap('updateMyNameDisplay', (orig) => function () { const r = orig.apply(this, arguments); try { adjustNameCards(); } catch (e) { /* 무시 */ } try { addRelicButtons(); } catch (e) { /* 무시 */ } return r; });
     wrap('selectQuickServer', (orig) => function (name, serverKey, slotId) {
         const r = orig.apply(this, arguments);
@@ -5500,7 +5601,7 @@ window.Settle = {
     onDropTargetChange, refreshDropBox: () => syncDropBox(true), onVariantChange, openVariants, addVariantRow, removeVariantRow, saveVariants, resetVariants, onItemSelect, addDrop, toggleDelivered, deleteDrop, confirmDelivery, deleteUndelivered, reloadUndelivered, adminOnBossChange, adminAddItems, adminDeleteItem, adminMoveSlot, adminDeleteSlot,
     setStorageFilter, setStorageServer, openAuction, confirmAuction, unsell, deleteStorage,
     openManagers, filterManagerRows, saveManagers,
-    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
+    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
     showHistory, hideHistory, toggleReceived, cancelSettlement,
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
