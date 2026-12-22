@@ -5223,7 +5223,7 @@ function updateMyNameDisplay() {
         }).join('');
 
         // 출석 버튼: 이름 카드 안에 같이 둠 (어느 버튼이 누구 것인지 바로 보이게). 진행 중인 보스가 없으면 회색 + 다음 보스 안내 (눌러도 안내만 뜨고, 시간이 막 바뀐 경우엔 다시 확인함)
-        const bBase = 'width:100%;padding:12px;border:none;border-radius:8px;font-size:1rem;font-weight:bold;margin-top:8px;';
+        const bBase = 'width:100%;padding:12px;border:none;border-radius:8px;font-size:1rem;font-weight:bold;margin:0;';
         let quickBtnHtml;
         if (!exists) {
             quickBtnHtml = `<button data-attend-btn="1" disabled style="${bBase}background:#bdc3c7;color:white;cursor:not-allowed;">⭕ 출석하기</button>`;
@@ -5243,16 +5243,16 @@ function updateMyNameDisplay() {
 
         return {
             cardHtml: `
-                <div data-name-row="1" style="background:white; border:1px solid #f1e2b0; border-radius:10px; padding:10px 12px;">
+                <div data-name-row="1" style="background:white; border:1px solid #f1e2b0; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column;">
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <span style="font-weight:bold; color:#2c3e50; font-size:1.2rem;">${name} ${warningIcon}</span>
+                        <span style="font-weight:bold; color:#2c3e50; font-size:1.2rem; white-space:nowrap;">${name} ${warningIcon}</span>
                         ${badge}
                         <button onclick="removeMyName('${safeName}')" style="margin-left:auto; padding:3px 8px; background:transparent; border:1px solid #aaa; color:#888; border-radius:4px; cursor:pointer; font-size:0.75rem;">해제</button>
                     </div>
                     <div data-srv-box="1" style="display:${srvOpen ? 'flex' : 'none'}; gap:4px; flex-wrap:wrap; margin-top:8px;">
                         ${serverToggleBtns}
                     </div>
-                    ${quickBtnHtml}
+                    <div style="margin-top:auto; padding-top:8px;">${quickBtnHtml}</div>
                 </div>`,
             btnHtml: ''
         };
