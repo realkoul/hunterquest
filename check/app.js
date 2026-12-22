@@ -284,12 +284,14 @@ function refreshTimeBasedUI() {
         playBossStartSound();
         renderTodaySchedules();
         loadTodayAttendance();
+        updateMyNameDisplay();
         console.log('⏰ 시간 변화 → 보스 전환:', newCurrent.name);
     } else if (!newCurrent && oldId) {
         // 출석 가능 윈도우 종료
         currentScheduleId = null;
         renderTodaySchedules();
         renderAttendanceTable();
+        updateMyNameDisplay();
         console.log('⏰ 출석 윈도우 종료');
     } else {
         // 보스는 그대로지만 시간이 흘러서 정시 전후가 바뀔 수 있음 → 테이블 재렌더링
@@ -819,9 +821,9 @@ async function renderTodaySchedules() {
     if (!currentBoss) {
         container.innerHTML = antBannerHtml + scheduleTableHtml;
         if (bossCard) bossCard.innerHTML = `
-            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:12px; height:100%; display:flex; flex-direction:column; justify-content:center;">
-                <p style="color:#7f8c8d; margin:0; font-size:0.85rem; font-weight:bold;">진행 중인 보스 없음</p>
-                <p style="color:#95a5a6; margin:4px 0 0; font-size:0.78rem;">보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)</p>
+            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px;">
+                <span style="color:#7f8c8d; font-size:0.9rem; font-weight:bold;">진행 중인 보스 없음</span>
+                <span style="color:#95a5a6; font-size:0.8rem;">${nextBossHint() || '보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)'}</span>
             </div>`;
         return;
     }
@@ -5220,39 +5222,68 @@ function updateMyNameDisplay() {
                 style="${style}">${s.label}</button>`;
         }).join('');
 
-        // 현재 진행 중인 보스가 선택된 서버 담당인지 확인 (쟁참석은 스케줄 무관 허용)
-        const currentBossForQuick = schedules.find(s => s.id === currentScheduleId);
+        // 출석 버튼: 이름 카드 안에 같이 둠 (어느 버튼이 누구 것인지 바로 보이게). 진행 중인 보스가 없으면 회색 + 다음 보스 안내 (눌러도 안내만 뜨고, 시간이 막 바뀐 경우엔 다시 확인함)
+        const bBase = 'width:100%;padding:12px;border:none;border-radius:8px;font-size:1rem;font-weight:bold;margin-top:8px;';
         let quickBtnHtml;
         if (!exists) {
-            quickBtnHtml = `<button disabled style="width:100%;padding:20px;background:#bdc3c7;color:white;border:none;border-radius:8px;cursor:not-allowed;font-size:0.95rem;font-weight:bold;">⭕ 출석하기</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" disabled style="${bBase}background:#bdc3c7;color:white;cursor:not-allowed;">⭕ 출석하기</button>`;
         } else if (isAttended) {
-            quickBtnHtml = `<button disabled style="width:100%;padding:20px;background:#27ae60;color:white;border:none;border-radius:8px;cursor:not-allowed;font-size:0.95rem;font-weight:bold;">✅ 출석 완료</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" disabled style="${bBase}background:#27ae60;color:white;cursor:not-allowed;">✅ 출석 완료</button>`;
+        } else if (!currentScheduleId) {
+            const nh = nextBossHint();
+            quickBtnHtml = `<button data-attend-btn="1" data-no-boss="1" data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="${bBase}background:#ecf0f1;color:#7f8c8d;cursor:pointer;font-size:0.9rem;">🔕 지금은 출석 시간이 아니에요${nh ? '<span style="display:block;font-size:0.76rem;font-weight:normal;margin-top:2px;">' + nh + '</span>' : ''}</button>`;
         } else {
-            quickBtnHtml = `<button data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="width:100%;padding:20px;background:#16a085;color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.95rem;font-weight:bold;">⭕ 출석하기</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="${bBase}background:#16a085;color:white;cursor:pointer;">⭕ 출석하기</button>`;
         }
+
+        const svLabel = (serverNames[activeServer] || '서버 선택');
+        const svColor = serverColors[activeServer] || '#95a5a6';
+        const srvOpen = !!(window._mnSrvOpen && window._mnSrvOpen.has(name));
+        const badge = `<button type="button" data-srv-badge="1" title="눌러서 서버 변경" onclick="toggleQuickServerBox('${safeName}')" style="padding:3px 9px; border-radius:12px; border:none; background:${svColor}; color:white; font-size:0.8rem; font-weight:bold; cursor:pointer;">${svLabel} ▾</button>`;
 
         return {
             cardHtml: `
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <span style="font-weight:bold; color:#2c3e50; font-size:1.43rem;">${name} ${warningIcon}</span>
-                        <button onclick="removeMyName('${safeName}')" style="padding:3px 8px; background:transparent; border:1px solid #aaa; color:#888; border-radius:4px; cursor:pointer; font-size:0.75rem;">해제</button>
+                <div data-name-row="1" style="background:white; border:1px solid #f1e2b0; border-radius:10px; padding:10px 12px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-weight:bold; color:#2c3e50; font-size:1.2rem;">${name} ${warningIcon}</span>
+                        ${badge}
+                        <button onclick="removeMyName('${safeName}')" style="margin-left:auto; padding:3px 8px; background:transparent; border:1px solid #aaa; color:#888; border-radius:4px; cursor:pointer; font-size:0.75rem;">해제</button>
                     </div>
-                    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    <div data-srv-box="1" style="display:${srvOpen ? 'flex' : 'none'}; gap:4px; flex-wrap:wrap; margin-top:8px;">
                         ${serverToggleBtns}
                     </div>
+                    ${quickBtnHtml}
                 </div>`,
-            btnHtml: quickBtnHtml
+            btnHtml: ''
         };
     });
 
     list.innerHTML = slotItems.map(item => item.cardHtml).join('');
 
-    // 출석하기 버튼을 별도 영역에 렌더링 (전체 폭)
+    // 예전에는 출석하기 버튼을 별도 영역에 따로 그렸지만, 이제는 이름 카드 안에 있으므로 비워 둠 (영역 자체는 다른 코드가 참조하므로 남겨 둠)
     const btnArea = document.getElementById('quick-attend-btn-area');
-    if (btnArea) {
-        btnArea.innerHTML = slotItems.map(item => item.btnHtml).join('');
-    }
+    if (btnArea) btnArea.innerHTML = '';
+}
+
+// 서버 변경칸 열기/접기 (이름 카드의 서버 표시를 눌렀을 때)
+function toggleQuickServerBox(name) {
+    const set = window._mnSrvOpen || (window._mnSrvOpen = new Set());
+    if (set.has(name)) set.delete(name); else set.add(name);
+    updateMyNameDisplay();
+}
+
+// 오늘 아직 출석이 열리지 않은 가장 가까운 보스 안내 문구 (없으면 '')
+function nextBossHint() {
+    try {
+        const now = getEffectiveNow(), cur = now.getHours() * 60 + now.getMinutes();
+        let best = null;
+        schedules.filter(s => s.dayOfWeek === now.getDay() && s.time).forEach(s => {
+            const p = String(s.time).split(':').map(Number), t = p[0] * 60 + p[1], win = bossWindow(s), open = t - win.before;
+            if (open > cur && (!best || open < best.open)) best = { s: s, t: t, open: open };
+        });
+        const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        return best ? `다음 보스 ${hm(best.t)} · 출석은 ${hm(best.open)}부터` : '오늘 남은 보스가 없어요';
+    } catch (e) { return ''; }
 }
 
 // 모달 닫기
@@ -5290,8 +5321,9 @@ function quickAttendanceByName(name, slotId) {
         alert(`사용자 "${name}"을 찾을 수 없습니다.`);
         return;
     }
+    if (!currentScheduleId) { try { refreshTimeBasedUI(); } catch (e) { /* 무시 */ } }       // 출석 시간이 막 열린 직후라 화면이 아직 모르는 경우를 위해 한 번 다시 확인
     if (!currentScheduleId) {
-        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.');
+        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.' + (nextBossHint() ? '\n\n' + nextBossHint() : ''));
         return;
     }
 
@@ -5539,6 +5571,7 @@ function selectQuickServer(name, serverKey, slotId) {
         slots[slotIdx].server = serverKey;
         setMyNames(slots);
         window._viewServer = serverKey || getMyServer() || 'jingir';
+        if (window._mnSrvOpen) window._mnSrvOpen.delete(name);                 // 서버를 골랐으면 변경칸을 접음
         renderTodaySchedules();
         updateMyNameDisplay();
     }

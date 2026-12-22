@@ -2528,7 +2528,7 @@ function adjustNameCards() {                                   // [내 이름] �
     if (!slots.length || list.children.length !== slots.length) return;
     const dim = 'flex:1; padding:6px 4px; border-radius:7px; border:1px solid #d0d0d0; background:#f0f0f0; color:#aaaaaa; font-weight:normal; font-size:0.78rem; cursor:pointer;';
     slots.forEach((slot, i) => {
-        const info = nameServerInfo(slot.name), card = list.children[i], btn = area.children[i];
+        const info = nameServerInfo(slot.name), card = list.children[i], btn = (list.children[i] && list.children[i].querySelector('[data-attend-btn]')) || area.children[i];          // 출석 버튼은 이름 카드 안에 있음 (예전 구조면 별도 영역)
         if (!info || !card) return;
         const sbtns = Array.from(card.querySelectorAll('button[id^="quick-slot-"]')), keyOf = (b) => b.id.split('-').pop();
         if (info.team) {
@@ -2537,12 +2537,18 @@ function adjustNameCards() {                                   // [내 이름] �
                 else b.style.display = 'none';
             });
             if (slot.server !== 'support') { try { slot.server = 'support'; setMyNames(slots); } catch (e) { /* 무시 */ } }
+            const tb = card.querySelector('[data-srv-badge]');                                                   // 서버 표시: "지원 (고정)", 눌러도 변경칸은 열리지 않음
+            if (tb) { tb.textContent = '지원 (고정)'; tb.disabled = true; tb.style.background = '#27ae60'; tb.style.cursor = 'default'; tb.title = '지원조는 서버가 지원으로 고정됩니다'; }
+            const tbx = card.querySelector('[data-srv-box]'); if (tbx) tbx.style.display = 'none';
             if (!card.querySelector('[data-team-hint]')) { const h = document.createElement('div'); h.setAttribute('data-team-hint', '1'); h.style.cssText = 'font-size:0.74rem; color:#1e8449;'; h.textContent = '지원조는 서버가 지원으로 고정돼요. 출석하기를 눌러야 출석돼요.'; card.appendChild(h); }
             return;
         }
         if (!info.valid) {
             sbtns.forEach(b => { b.classList.remove('quick-server-active'); b.style.cssText = dim; });
             if (btn && btn.hasAttribute('data-quick-name')) { btn.disabled = true; btn.textContent = '⚠️ 서버를 먼저 선택하세요'; btn.style.background = '#e67e22'; btn.style.cursor = 'not-allowed'; }
+            const ib = card.querySelector('[data-srv-badge]'), ibx = card.querySelector('[data-srv-box]');         // 서버를 골라야 하면 변경칸을 펼쳐서 바로 고를 수 있게
+            if (ib) { ib.textContent = '서버 선택'; ib.style.background = '#e67e22'; }
+            if (ibx) ibx.style.display = 'flex';
             if (!card.querySelector('[data-srv-hint]')) { const h = document.createElement('div'); h.setAttribute('data-srv-hint', '1'); h.style.cssText = 'font-size:0.76rem; color:#d35400; font-weight:bold;'; h.textContent = '진기르 / 판도라 중에서 서버를 선택해야 출석할 수 있어요.'; card.appendChild(h); }
         }
         sbtns.forEach(b => { if (keyOf(b) === 'support') b.style.display = 'none'; });                    // 지원조가 아니면 "지원"은 고를 수 없음 (스타일을 되돌린 뒤에 숨겨야 유지됨)
