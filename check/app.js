@@ -824,6 +824,7 @@ async function renderTodaySchedules() {
             <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px;">
                 <span style="color:#7f8c8d; font-size:0.9rem; font-weight:bold;">진행 중인 보스 없음</span>
                 <span style="color:#95a5a6; font-size:0.8rem;">${nextBossHint() || '보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)'}</span>
+                ${nextBossRichHtml()}
             </div>`;
         return;
     }
@@ -5283,6 +5284,31 @@ function nextBossHint() {
         });
         const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
         return best ? `다음 보스 ${hm(best.t)} · 출석은 ${hm(best.open)}부터` : '오늘 남은 보스가 없어요';
+    } catch (e) { return ''; }
+}
+
+// "진행 중인 보스 없음" 배너용: 다음 보스 이름 + 담당 팀, 그리고 우리 팀(OUR_TEAM_NAME)이 맡은 다음 보스 (HTML)
+function nextBossRichHtml() {
+    try {
+        const escHtmlLocal = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const now = getEffectiveNow(), cur = now.getHours() * 60 + now.getMinutes();
+        const ms = (typeof getMyServer === 'function' && getMyServer()) || 'jingir', vs = window._viewServer || ms;
+        const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        const list = schedules.filter(x => x.dayOfWeek === now.getDay() && x.time).map(x => {
+            const p = String(x.time).split(':').map(Number), t = p[0] * 60 + p[1], res = getOmanTeamForSchedule(x, vs);
+            return { s: x, t: t, open: t - bossWindow(x).before, res: res, ours: !!(res && res.some(r => r.team === OUR_TEAM_NAME)) };
+        }).sort((a, b) => a.t - b.t);
+        const nxt = list.filter(x => x.open > cur).sort((a, b) => a.open - b.open)[0];
+        if (!nxt) return '';
+        const nm = (x) => escHtmlLocal(getBossDisplayName(x.s, ms));
+        const ourTag = '<span style="font-size:0.72rem; color:#fff; background:#2980b9; padding:1px 7px; border-radius:9px; font-weight:bold; margin-left:4px;">★ ' + escHtmlLocal(OUR_TEAM_NAME) + '팀</span>';
+        let h = `<span style="flex-basis:100%; font-size:0.9rem; color:#2c3e50;"><b>${nm(nxt)}</b> ${buildOmanTeamBadgeHtml(nxt.res, false, true)}${nxt.ours ? ourTag : ''}</span>`;
+        if (!nxt.ours) {
+            const mine = list.find(x => x.t > cur && x.ours);
+            if (mine) h += `<span style="flex-basis:100%; font-size:0.82rem; color:#2980b9;">★ ${escHtmlLocal(OUR_TEAM_NAME)}팀 다음 보스 <b>${hm(mine.t)}</b> · ${nm(mine)}</span>`;
+            else h += `<span style="flex-basis:100%; font-size:0.8rem; color:#95a5a6;">오늘 남은 ${escHtmlLocal(OUR_TEAM_NAME)}팀 보스는 없어요</span>`;
+        }
+        return h;
     } catch (e) { return ''; }
 }
 
