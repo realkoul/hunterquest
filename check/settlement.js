@@ -4684,6 +4684,7 @@ function rbEnsurePrices() {
 
 function rbAdminInit() {
     if (!rb.inited) { rbBuildAdmin(); rbPopulateWeeks(); rb.inited = true; }
+    else rbPopulateWeeks();
     rbEnsurePrices();
     if (!rb.weekRef) rbLoadWeek();
     rbRenderPriceLine();
@@ -4785,6 +4786,7 @@ function rbOpenWeekFor(key) {                                  // 주차 선택�
     if (!Array.from(sel.options).some(o => o.value === key)) {
         const opt = document.createElement('option');
         opt.value = key; opt.textContent = rbWeekName(key);
+        opt.dataset.extra = '1';
         const after = Array.from(sel.options).find(o => o.value < key);                                  // 날짜 내림차순 자리
         sel.insertBefore(opt, after || null);
     }
@@ -4794,9 +4796,17 @@ function rbOpenWeekFor(key) {                                  // 주차 선택�
     if (list && list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// 이번 주(진행 중인 주)는 화·금 신청 기간(화요일 00:00~)이 되기 전에는 신청도 지급도 없으므로 관리 화면에서 숨김.
+//   (화요일에 미리 들어온 신청은 [지급을 기다리는 신청 (모든 주)]에는 보이고, 수요일부터 [지난 주]로 나옴)
+const rbCurWeekShown = () => false;                       // 수요일 0시에 주가 바뀌면 그 주가 [지난 주]로 나타남 (진행 중인 주는 항상 숨김)
+const rbAdminWeeks = (n) => rbRecentWeeks(n + 1).slice(rbCurWeekShown() ? 0 : 1, rbCurWeekShown() ? n : n + 1);
 function rbPopulateWeeks() {                              // 관리자: 최근 26주 (그보다 오래된 주는 [이 주 열기]로)
     const sel = $('rb-week');
-    if (sel) sel.innerHTML = rbRecentWeeks(26).map(k => `<option value="${k}">${esc(rbWeekName(k))}</option>`).join('');
+    if (!sel) return;
+    const prev = sel.value, keys = rbAdminWeeks(26);
+    Array.from(sel.options).forEach(o => { if (!keys.includes(o.value) && o.dataset.extra !== '1') o.remove(); });
+    keys.forEach(k => { if (!Array.from(sel.options).some(o => o.value === k)) { const o = document.createElement('option'); o.value = k; o.textContent = rbWeekName(k); const after = Array.from(sel.options).find(x => x.value < k); sel.insertBefore(o, after || null); } });
+    sel.value = prev && Array.from(sel.options).some(o => o.value === prev) ? prev : (keys[0] || '');
 }
 function rbPopulateUserWeeks() {                          // 사용자: 지금 신청받는 주 하나만 (신청 기간이 아니면 비어 있음)
     const sel = $('rbu-week');
@@ -5618,11 +5628,12 @@ function rbRenderSummary() {
 //   확정(approved)된 신청만 금액으로 셈. 기간: 지난 주 / 이번 주 / 최근 4주 / 최근 8주 (지난 주 = 이번 주 바로 앞 완료된 주)
 const RB_RANK_RANGES = [
     { k: 'last', label: '지난 주', weeks: () => [rbRecentWeeks(2)[1]] },
-    { k: 'cur', label: '이번 주', weeks: () => [rbRecentWeeks(1)[0]] },
+    { k: 'cur', label: '이번 주', weeks: () => [rbRecentWeeks(1)[0]], onlyOpen: true },
     { k: 'w4', label: '최근 4주', weeks: () => rbRecentWeeks(5).slice(1) },
     { k: 'w8', label: '최근 8주', weeks: () => rbRecentWeeks(9).slice(1) }
 ];
 rb.rank = { range: 'last', data: {}, at: 0, busy: false, err: '', timer: null, loaded: false, show: 'all' };
+const rbRankRanges = () => RB_RANK_RANGES.filter(x => !x.onlyOpen || rbCurWeekShown());
 function rbRankSoon() {                                    // 신청·확정·지급이 바뀌면 잠깐 뒤에 다시 읽음
     const r = rb.rank;
     if (!r.loaded) return;
@@ -5647,7 +5658,7 @@ async function rbRankLoad(force) {
 function rbRankSet(k) { rb.rank.range = k; rbRankRender(); }
 function rbRankShow(v) { rb.rank.show = v; rbRankRender(); }
 function rbRankCalc() {                                    // 선택한 기간의 사람별 집계
-    const rg = RB_RANK_RANGES.find(x => x.k === rb.rank.range) || RB_RANK_RANGES[0];
+    const rg = rbRankRanges().find(x => x.k === rb.rank.range) || RB_RANK_RANGES[0];
     const weeks = rg.weeks(), by = {}, pend = {};
     weeks.forEach(wk => (rb.rank.data[wk] || []).forEach(q => {
         const uid = String(q.userId);
@@ -5675,8 +5686,9 @@ function rbRankRender() {
     const tabs = $('rb-rank-tabs'), body = $('rb-rank-body');
     if (!tabs || !body) return;
     const r = rb.rank;
+    if (!rbRankRanges().some(v => v.k === r.range)) r.range = 'last';
     rbPersonFillSel();
-    tabs.innerHTML = RB_RANK_RANGES.map(x => `<button onclick="Settle.rbRankSet('${x.k}')" style="padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${r.range === x.k ? 'background:#2c3e50; color:white; border:2px solid #2c3e50;' : 'background:white; color:#2c3e50; border:2px solid #d5d8dc;'}">${x.label}</button>`).join('')
+    tabs.innerHTML = rbRankRanges().map(x => `<button onclick="Settle.rbRankSet('${x.k}')" style="padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${r.range === x.k ? 'background:#2c3e50; color:white; border:2px solid #2c3e50;' : 'background:white; color:#2c3e50; border:2px solid #d5d8dc;'}">${x.label}</button>`).join('')
         + `<button onclick="Settle.rbRankLoad(true)" style="padding:7px 12px; border-radius:16px; font-size:0.8rem; cursor:pointer; background:white; color:#5D6D7E; border:2px solid #d5d8dc;">🔄</button>`;
     if (!r.loaded) { body.innerHTML = r.err ? `<p style="color:#c0392b; font-size:0.85rem; margin:0;">불러오지 못했어요: ${esc(r.err)}</p>` : '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0;">불러오는 중…</p>'; return; }
     const c = rbRankCalc();
@@ -5754,7 +5766,8 @@ function rbPersonRender() {
     const P = rb.person, body = $('rb-person-body');
     if (!body || !P.id || !P.cache) return;
     const user = getUsers().find(u => String(u.id) === P.id);
-    const list = P.cache.filter(q => String(q.userId) === P.id).sort((a, b) => String(b._week).localeCompare(String(a._week)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const curKey = ymd(weekStartWed(nowD())), hideCur = !rbCurWeekShown();
+    const list = P.cache.filter(q => String(q.userId) === P.id && !(hideCur && q._week === curKey)).sort((a, b) => String(b._week).localeCompare(String(a._week)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const ok = list.filter(q => q.status === 'approved');
     const total = ok.reduce((s, q) => s + rbAmount(q), 0), unpaid = ok.filter(q => !q.paid).reduce((s, q) => s + rbAmount(q), 0);
     const pend = list.filter(q => q.status === 'pending').length;
