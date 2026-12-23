@@ -4377,21 +4377,34 @@ function renderHistory() {
             </div>
             <div style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">분배: ${esc(calcModeText(r.mode, r.ratios, r.supportPct, r.rank))}${rc.filter(x => x.fixed).length ? ' · 직접 지정 ' + rc.filter(x => x.fixed).length + '명' : ''}${Number(r.unallocated) ? ' · <span style="color:#c0392b;">미배분 ' + fmt(r.unallocated) + '</span>' : ''}</div>
             <div id="settle-hist-prog-${rid}" style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">수령 확인 ${done}/${rc.length}</div>
-            <details style="margin-top:6px;">
-                <summary style="cursor:pointer; font-size:0.85rem; color:#2c3e50;">낙찰 아이템 / 대상자 보기</summary>
-                <div style="font-size:0.8rem; margin:6px 0; padding:6px 8px; background:#f8f9fa; border-radius:6px;">
-                    ${its.map(i => `<div style="display:flex; justify-content:space-between; gap:8px;"><span>${esc(i.itemName)}${i.bossVariant ? ' (' + esc(i.bossVariant) + ')' : ''} → ${esc(i.buyer)}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}
+            <details style="margin-top:8px;">
+                <summary style="cursor:pointer; font-size:0.88rem; font-weight:bold; color:#2c3e50; padding:7px 10px; background:#f1f4f6; border-radius:8px;">🔍 낙찰 아이템 · 대상자 ${rc.length}명 보기</summary>
+                <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin:10px 0 4px;">🏷️ 낙찰 아이템 (${its.length}개)</div>
+                <div style="font-size:0.82rem; padding:6px 10px; background:#f8f9fa; border-radius:8px;">
+                    ${its.map(i => `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0;"><span>${esc(i.itemName)}${i.bossVariant ? ' (' + esc(i.bossVariant) + ')' : ''} → ${esc(i.buyer)}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}
                 </div>
-                <div style="max-height:220px; overflow-y:auto; border:1px solid #eee; border-radius:6px;">
-                    ${rc.map(x => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid #f3f3f3; font-size:0.85rem;">
-                        <span>${esc(x.name)}${serverBadge(x.server)}${x.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem;">지원조</span>' : ''}${x.fixed ? ' <span style="padding:1px 6px; background:#fdebd0; color:#d35400; border-radius:4px; font-size:0.7rem;">직접 지정</span>' : ''}${x.rate !== undefined ? ' <span style="font-size:0.72rem; color:#7f8c8d;">' + (x.tier ? x.tier + '그룹 · ' : '') + (x.rank ? x.rank + '등 · ' : '') + '출석률 ' + (Math.round(Number(x.rate) * 10) / 10) + '%</span>' : ''}</span>
-                        <span style="display:flex; align-items:center; gap:8px;"><b style="color:#27ae60;">${fmt(x.amount)}</b>
-                        ${mg ? `<input type="checkbox" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인">`
-                             : (x.received ? '<span style="color:#27ae60; font-size:0.75rem;">수령</span>' : '')}</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 4px;">
+                    <span style="font-size:0.78rem; font-weight:bold; color:#5D6D7E;">👥 대상자 (${rc.length}명 · 금액 높은 순)</span>
+                    <span id="hflt-${rid}" style="display:flex; gap:4px;">
+                        <button onclick="Settle.histFilter('${rid}','all')" data-m="all" style="padding:3px 10px; border-radius:12px; font-size:0.76rem; font-weight:bold; cursor:pointer; background:#2c3e50; color:white; border:1px solid #2c3e50;">전체</button>
+                        <button onclick="Settle.histFilter('${rid}','todo')" data-m="todo" style="padding:3px 10px; border-radius:12px; font-size:0.76rem; font-weight:bold; cursor:pointer; background:white; color:#2c3e50; border:1px solid #bdc3c7;">미수령만</button>
+                    </span>
+                </div>
+                <div id="hlist-${rid}" style="max-height:340px; overflow-y:auto; border:1px solid #e5e8ea; border-radius:8px;">
+                    ${rc.slice().sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)).map((x, n) => `<div data-hrow="${rid}" data-recv="${x.received ? 1 : 0}" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #f0f2f3; font-size:0.88rem; background:${n % 2 ? '#fbfcfc' : 'white'};">
+                        <span style="min-width:0;">${esc(x.name)}${serverBadge(x.server)}${x.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem;">지원조</span>' : ''}${x.fixed ? ' <span style="padding:1px 6px; background:#fdebd0; color:#d35400; border-radius:4px; font-size:0.7rem;">직접 지정</span>' : ''}</span>
+                        <span style="display:flex; align-items:center; gap:10px; flex-shrink:0;"><b style="color:#27ae60;">${fmt(x.amount)}</b>
+                        ${mg ? `<label style="display:flex; align-items:center; gap:4px; font-size:0.78rem; color:#5D6D7E; cursor:pointer;"><input type="checkbox" data-hk="${esc(sid(x._key))}" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인"><span>수령</span></label>`
+                             : (x.received ? '<span style="color:#27ae60; font-size:0.78rem; font-weight:bold;">수령 ✔</span>' : '<span style="color:#95a5a6; font-size:0.78rem;">미수령</span>')}</span>
                     </div>`).join('')}
                 </div>
+                ${isAdmin ? `<details style="margin-top:14px; padding-top:10px; border-top:1px dashed #e0b4af;">
+                    <summary style="cursor:pointer; font-size:0.76rem; color:#b0b7bd;">⚠️ 위험한 작업 (정산 되돌리기)</summary>
+                    <div style="margin-top:8px; padding:10px; background:#fdf2f0; border-radius:8px; font-size:0.78rem; color:#7f8c8d; line-height:1.5;">이 정산을 없애고 포함된 아이템을 다시 [정산 대기]로 되돌립니다. 이미 확인한 수령 기록도 함께 사라져요.
+                        <div style="margin-top:8px; text-align:right;"><button onclick="Settle.cancelSettlement('${rid}')" style="padding:5px 12px; border:1px solid #c0392b; border-radius:6px; background:white; color:#c0392b; font-size:0.76rem; cursor:pointer;">↩️ 이 정산 취소하기</button></div>
+                    </div>
+                </details>` : ''}
             </details>
-            ${isAdmin ? `<div style="margin-top:8px;">${actBtn('↩️ 정산 취소', `Settle.cancelSettlement('${rid}')`, '#c0392b')}</div>` : ''}
         </div>`;
     }).join('');
 }
@@ -4408,14 +4421,25 @@ async function toggleReceived(rid, key, checked) {
         const rc = recipientsOf(r);
         const el = $('settle-hist-prog-' + rid);
         if (el) el.textContent = '수령 확인 ' + rc.filter(x => x.received).length + '/' + rc.length;
+        const row = ((cb) => cb && cb.closest && cb.closest('[data-hrow]'))(Array.from(document.querySelectorAll('[data-hrow="' + rid + '"] input[data-hk]')).find(e => e.dataset.hk === key));
+        if (row) row.dataset.recv = checked ? '1' : '0';
+        histFilter(rid, (document.getElementById('hflt-' + rid) || {}).dataset ? document.getElementById('hflt-' + rid).dataset.mode || 'all' : 'all');
     } catch (e) { alert('❌ 저장 실패: ' + e.message); renderHistory(); }
+}
+
+function histFilter(rid, mode) {                                  // 정산 내역: [전체] / [미수령만]
+    const bar = document.getElementById('hflt-' + rid);
+    if (bar) { bar.dataset.mode = mode; bar.querySelectorAll('button').forEach(b => { const on = b.dataset.m === mode; b.style.background = on ? '#2c3e50' : 'white'; b.style.color = on ? 'white' : '#2c3e50'; b.style.borderColor = on ? '#2c3e50' : '#bdc3c7'; }); }
+    document.querySelectorAll('[data-hrow="' + rid + '"]').forEach(row => { row.style.display = (mode === 'todo' && row.dataset.recv === '1') ? 'none' : 'flex'; });
 }
 
 async function cancelSettlement(rid) {
     const r = state.settlements.find(x => sid(x.id) === rid);
     if (!r) return;
     if (!(await requireAdmin())) return;
-    if (!confirm(`이 정산(${fmt(r.totalAmount)} ${UNIT})을 취소할까요?\n포함된 아이템은 다시 '정산 대기' 상태가 됩니다.`)) return;
+    const dn = recipientsOf(r).filter(x => x.received).length;
+    if (!confirm(`⚠️ 정산을 취소합니다\n\n${new Date(r.createdAt).toLocaleDateString('ko-KR')} · ${fmt(r.totalAmount)} ${UNIT} · ${recipientsOf(r).length}명\n포함된 아이템은 다시 '정산 대기' 상태가 됩니다.${dn ? '\n\n❗ 이미 수령 확인한 ' + dn + '명의 기록도 함께 사라져요.' : ''}\n\n정말 취소할까요?`)) return;
+    if (dn && prompt('이미 수령 확인이 진행된 정산이에요.\n계속하려면 "취소"라고 입력하세요.') !== '취소') return;
     const updates = {};
     updates['boss_settlement/' + r.id] = null;
     Object.values(r.items || {}).forEach(i => { updates['boss_storage/' + i.id + '/settledId'] = null; });
@@ -5805,7 +5829,7 @@ window.Settle = {
     setStorageFilter, setStorageServer, openAuction, confirmAuction, unsell, deleteStorage,
     openManagers, filterManagerRows, saveManagers,
     openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
-    showHistory, hideHistory, toggleReceived, cancelSettlement,
+    showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
