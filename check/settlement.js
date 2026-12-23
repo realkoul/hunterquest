@@ -4774,6 +4774,7 @@ async function rbLoadOpenAll(force) {
     } catch (e) { o.err = (e && e.message) ? e.message : '알 수 없는 오류'; }
     o.busy = false;
     rbRenderOpenAll();
+    if (rb.rank && rb.rank.loaded) rbRankRender();
 }
 function rbRenderOpenAll() {
     const box = $('rb-open-all');
@@ -5657,6 +5658,33 @@ const RB_RANK_RANGES = [
     { k: 'w8', label: '최근 8주', weeks: () => rbRecentWeeks(9).slice(1) }
 ];
 rb.rank = { range: 'last', data: {}, at: 0, busy: false, err: '', timer: null, loaded: false, show: 'all' };
+// 전체 기간 누적 미지급 (확정됐지만 아직 지급 안 한 금액, 주차 상관없이 모두 합산) — [지급을 기다리는 신청 (모든 주)]와 같은 데이터
+function rbUnpaidAll() {                                  // 사람별 누적 미지급 (확정됐지만 지급 전, 모든 주 합산). 아직 못 읽었으면 null
+    const o = rb.openAll;
+    if (!o.at) return null;
+    const weeks = Object.assign({}, o.weeks);
+    if (rb.week && rb.inited) weeks[rb.week] = rb.requests;                                  // 지금 열어 둔 주는 실시간 값으로
+    const by = {}; let total = 0, cnt = 0, oldest = '';
+    Object.keys(weeks).forEach(wk => (weeks[wk] || []).forEach(q => {
+        if (!q || q.status !== 'approved' || q.paid) return;
+        const a = rbAmount(q);
+        if (a <= 0) return;
+        const u = by[String(q.userId)] || (by[String(q.userId)] = { amount: 0, cnt: 0, oldest: '' });
+        u.amount += a; u.cnt++; if (!u.oldest || wk < u.oldest) u.oldest = wk;
+        total += a; cnt++; if (!oldest || wk < oldest) oldest = wk;
+    }));
+    return { by, total, cnt, oldest, people: Object.keys(by).length };
+}
+function rbTotalUnpaidHtml() {
+    const o = rb.openAll, all = rbUnpaidAll();
+    if (!all) return `<div style="margin-bottom:10px; padding:10px 12px; background:#fff8e1; border:1px solid #f5d98b; border-radius:8px; font-size:0.84rem; color:#a04000;">💸 전체 기간 누적 미지급: ${o.err ? '불러오지 못했어요' : '계산 중…'}</div>`;
+    if (!all.total) return '<div style="margin-bottom:10px; padding:10px 12px; background:#eafaf1; border:1px solid #a9dfbf; border-radius:8px; font-size:0.86rem; color:#1e8449; font-weight:bold;">✅ 전체 기간 누적 미지급 없음 — 확정된 복구비를 모두 지급했어요</div>';
+    return `<div style="margin-bottom:10px; padding:10px 14px; background:#fff3cd; border:1px solid #f0c36d; border-radius:8px;">
+        <div style="font-size:0.78rem; color:#7f6000;">💸 전체 기간 누적 미지급 <span style="color:#a68a3a;">(위 기간과 상관없이 지금까지 못 준 확정 금액)</span></div>
+        <div style="font-size:1.25rem; font-weight:bold; color:#c0392b; margin:2px 0;">${fmt(all.total)} ${UNIT}</div>
+        <div style="font-size:0.78rem; color:#7f6000;">${all.people}명 · ${all.cnt}건 · 가장 오래된 건: ${esc(rbWeekName(all.oldest))}</div>
+    </div>`;
+}
 const rbRankRanges = () => RB_RANK_RANGES.filter(x => !x.onlyOpen || rbCurWeekShown());
 function rbRankSoon() {                                    // 신청·확정·지급이 바뀌면 잠깐 뒤에 다시 읽음
     const r = rb.rank;
@@ -5735,9 +5763,11 @@ function rbRankRender() {
         ${tile('못 받은 사람', c.waiting.length + '명', '#fdedec', '#c0392b')}
         ${tile('안 받은 사람', c.none.length + '명', '#f4f6f7', '#7f8c8d')}
         ${tile('확정 총액', fmt(c.total), '#e8f4fd', '#2980b9')}
-        ${tile('미지급', fmt(c.unpaid), '#fef9e7', '#d35400')}
+        ${tile('이 기간 미지급', fmt(c.unpaid), '#fef9e7', '#d35400')}
     </div>
+    ${rbTotalUnpaidHtml()}
     <div style="font-size:0.74rem; color:#95a5a6; margin:-4px 0 10px; line-height:1.5;">받은 사람 = 신청한 복구비를 모두 받음 · 못 받은 사람 = 신청했지만 아직 못 받음 · 안 받은 사람 = 신청할 게 없어서 신청도 안 함</div>`;
+    const cum = rbUnpaidAll();
     const medal = (n) => n === 1 ? '🥇' : n === 2 ? '🥈' : n === 3 ? '🥉' : n + '위';
     if (c.rows.length === 0) h += '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0 0 10px;">이 기간에 확정된 복구비가 없습니다.</p>';
     else h += c.rows.map(u => `
@@ -5746,13 +5776,16 @@ function rbRankRender() {
             <div style="flex:1; min-width:0; cursor:pointer;" onclick="Settle.rbPersonPick('${Number(u.userId)}', true)"><div style="font-weight:bold; color:#2c3e50;">${esc(u.name)} <span style="font-size:0.72rem; color:#2980b9; font-weight:normal;">이력 ›</span></div>
                 <div style="font-size:0.78rem; color:#7f8c8d;">복구 ${fmt(u.rec)} · 축복 ${fmt(u.bless)}${u.trf ? ' · 이전 ' + fmt(u.trf) : ''}</div></div>
             <div style="text-align:right;"><div style="font-weight:bold; color:#2980b9;">${fmt(u.amount)} ${UNIT}</div>
-                ${u.unpaid === 0 ? '<span style="font-size:0.76rem; color:#27ae60; font-weight:bold;">💵 지급완료</span>' : `<span style="font-size:0.76rem; color:#d35400; font-weight:bold;">미지급 ${fmt(u.unpaid)}</span>`}</div>
+                ${(() => { const cu = cum ? (cum.by[String(u.userId)] ? cum.by[String(u.userId)].amount : 0) : u.unpaid;
+                    if (cu === 0) return '<span style="font-size:0.76rem; color:#27ae60; font-weight:bold;">💵 지급완료</span>';
+                    return `<span style="font-size:0.76rem; color:#d35400; font-weight:bold;">💸 ${cum ? '누적 ' : ''}미지급 ${fmt(cu)}</span>` + (cum && u.unpaid !== cu ? `<div style="font-size:0.7rem; color:#95a5a6;">이 기간 ${fmt(u.unpaid)}</div>` : ''); })()}</div>
         </div>`).join('');
+    const cumOf = (m) => cum ? ((cum.by[String(m.id)] || {}).amount || 0) : (m.unpaid || 0);
     const chip = (m, pre, post, bg, bd, col) => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:${bg}; border:1px solid ${bd}; border-radius:12px; font-size:0.82rem; color:${col};">${pre}${esc(m.name)}${post}</span>`;
     h += `<div style="margin-top:12px; padding:10px 12px; background:#fdf6f5; border:1px solid #f5c6c0; border-radius:8px;">
         <div style="font-weight:bold; color:#c0392b; font-size:0.9rem; margin-bottom:2px;">🙅 못 받은 사람 ${c.waiting.length}명</div>
-        <div style="font-size:0.74rem; color:#95a5a6; margin-bottom:8px;">신청은 했는데 아직 못 받았어요 (⏳ 확정 대기 · 💸 확정됐지만 미지급)</div>
-        ${c.waiting.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap;">${c.waiting.map(m => chip(m, (m.pending ? '⏳ ' : '') + (m.unpaid ? '💸 ' : ''), m.unpaid ? ' <b>' + fmt(m.unpaid) + '</b>' : '', m.pending ? '#fef9e7' : 'white', m.pending ? '#f0d98c' : '#e5c6c2', '#a04000')).join('')}</div>` : '<div style="font-size:0.85rem; color:#27ae60;">✅ 기다리는 사람이 없어요.</div>'}
+        <div style="font-size:0.74rem; color:#95a5a6; margin-bottom:8px;">신청은 했는데 아직 못 받았어요 (⏳ 확정 대기 · 💸 확정됐지만 미지급 — 금액은 지난 이력까지 합친 누적)</div>
+        ${c.waiting.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap;">${c.waiting.map(m => chip(m, (m.pending ? '⏳ ' : '') + (cumOf(m) ? '💸 ' : ''), cumOf(m) ? ' <b>' + fmt(cumOf(m)) + '</b>' : '', m.pending ? '#fef9e7' : 'white', m.pending ? '#f0d98c' : '#e5c6c2', '#a04000')).join('')}</div>` : '<div style="font-size:0.85rem; color:#27ae60;">✅ 기다리는 사람이 없어요.</div>'}
     </div>
     ${c.none.length ? `<details ${r.noReqOpen ? 'open' : ''} ontoggle="Settle.rbRankNoReq(this.open)" style="margin-top:8px; padding:8px 12px; background:#f8f9fa; border:1px solid #e5e8ea; border-radius:8px;"><summary style="cursor:pointer; font-size:0.86rem; font-weight:bold; color:#7f8c8d;">💤 안 받은 사람 ${c.none.length}명 <span style="font-weight:normal; font-size:0.76rem;">· 신청할 게 없어서 신청 안 함 · 눌러서 펼치기</span></summary><div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">${c.none.map(m => chip(m, '', m.rejected ? ' <span style="font-size:0.7rem; color:#c0392b;">(반려)</span>' : '', 'white', '#dfe3e6', '#2c3e50')).join('')}</div></details>` : ''}`;
     body.innerHTML = h;
