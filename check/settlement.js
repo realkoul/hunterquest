@@ -4574,6 +4574,11 @@ function rbBuildAdmin() {
         <p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정된 복구비 기준이에요. 위의 주차 선택과 상관없이 기간을 따로 고릅니다. (보기만 하는 화면이라 여기서 바꾸는 건 없어요)</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="rb-rank-tabs"></div>
         <div id="rb-rank-body"></div>
+        <div id="rb-person" style="margin-top:14px; padding-top:12px; border-top:2px dashed #d5d8dc;">
+            <h4 style="margin:0 0 6px; color:#2c3e50; font-size:0.95rem;">👤 사람별 지급 이력</h4>
+            <select id="rb-person-sel" onchange="Settle.rbPersonPick(this.value)" style="width:100%; margin:0 0 8px; padding:9px 12px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.9rem; font-weight:bold;"></select>
+            <div id="rb-person-body"></div>
+        </div>
     </div>
     <div class="card">
         <h3 style="margin:0 0 4px; color:#2c3e50; font-size:1rem;">📌 지급을 기다리는 신청 (모든 주)</h3>
@@ -5634,6 +5639,7 @@ async function rbRankLoad(force) {
         const snap = await db.ref('boss_reimburse').orderByKey().startAt(keys[keys.length - 1]).endAt(keys[0]).once('value'), out = {};
         snap.forEach(wk => { out[wk.key] = Object.values(wk.val() || {}).filter(x => x && x.id); });
         r.data = out; r.at = Date.now(); r.loaded = true;
+        if (rb.person.id) { rb.person.cache = null; rbPersonLoad(true); }
     } catch (e) { r.err = e && e.message ? e.message : String(e); }
     r.busy = false;
     rbRankRender();
@@ -5669,6 +5675,7 @@ function rbRankRender() {
     const tabs = $('rb-rank-tabs'), body = $('rb-rank-body');
     if (!tabs || !body) return;
     const r = rb.rank;
+    rbPersonFillSel();
     tabs.innerHTML = RB_RANK_RANGES.map(x => `<button onclick="Settle.rbRankSet('${x.k}')" style="padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${r.range === x.k ? 'background:#2c3e50; color:white; border:2px solid #2c3e50;' : 'background:white; color:#2c3e50; border:2px solid #d5d8dc;'}">${x.label}</button>`).join('')
         + `<button onclick="Settle.rbRankLoad(true)" style="padding:7px 12px; border-radius:16px; font-size:0.8rem; cursor:pointer; background:white; color:#5D6D7E; border:2px solid #d5d8dc;">🔄</button>`;
     if (!r.loaded) { body.innerHTML = r.err ? `<p style="color:#c0392b; font-size:0.85rem; margin:0;">불러오지 못했어요: ${esc(r.err)}</p>` : '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0;">불러오는 중…</p>'; return; }
@@ -5687,7 +5694,7 @@ function rbRankRender() {
     else h += c.rows.map(u => `
         <div style="display:flex; align-items:center; gap:10px; padding:9px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white;">
             <div style="min-width:38px; text-align:center; font-weight:bold; color:#5D6D7E;">${medal(u.rank)}</div>
-            <div style="flex:1; min-width:0;"><div style="font-weight:bold; color:#2c3e50;">${esc(u.name)}</div>
+            <div style="flex:1; min-width:0; cursor:pointer;" onclick="Settle.rbPersonPick('${Number(u.userId)}', true)"><div style="font-weight:bold; color:#2c3e50;">${esc(u.name)} <span style="font-size:0.72rem; color:#2980b9; font-weight:normal;">이력 ›</span></div>
                 <div style="font-size:0.78rem; color:#7f8c8d;">복구 ${fmt(u.rec)} · 축복 ${fmt(u.bless)}${u.trf ? ' · 이전 ' + fmt(u.trf) : ''}</div></div>
             <div style="text-align:right;"><div style="font-weight:bold; color:#2980b9;">${fmt(u.amount)} ${UNIT}</div>
                 ${u.unpaid === 0 ? '<span style="font-size:0.76rem; color:#27ae60; font-weight:bold;">💵 지급완료</span>' : `<span style="font-size:0.76rem; color:#d35400; font-weight:bold;">미지급 ${fmt(u.unpaid)}</span>`}</div>
@@ -5695,10 +5702,83 @@ function rbRankRender() {
     const noReq = c.missing.filter(m => !m.pending), pend = c.missing.filter(m => m.pending);
     h += `<div style="margin-top:12px; padding:10px 12px; background:#fdf6f5; border:1px solid #f5c6c0; border-radius:8px;">
         <div style="font-weight:bold; color:#c0392b; font-size:0.9rem; margin-bottom:6px;">🙅 못 받은 사람 ${c.missing.length}명 <span style="font-weight:normal; color:#7f8c8d; font-size:0.78rem;">(활동 중인 길드원 기준)</span></div>
-        ${noReq.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청 없음 ${noReq.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">${noReq.map(m => `<span style="padding:3px 9px; background:white; border:1px solid #e5c6c2; border-radius:12px; font-size:0.82rem; color:#2c3e50;">${esc(m.name)}</span>`).join('')}</div>` : ''}
-        ${pend.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청했지만 확정 대기 ${pend.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap;">${pend.map(m => `<span style="padding:3px 9px; background:#fef9e7; border:1px solid #f0d98c; border-radius:12px; font-size:0.82rem; color:#a04000;">⏳ ${esc(m.name)}</span>`).join('')}</div>` : ''}
+        ${noReq.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청 없음 ${noReq.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">${noReq.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:white; border:1px solid #e5c6c2; border-radius:12px; font-size:0.82rem; color:#2c3e50;">${esc(m.name)}</span>`).join('')}</div>` : ''}
+        ${pend.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청했지만 확정 대기 ${pend.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap;">${pend.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:#fef9e7; border:1px solid #f0d98c; border-radius:12px; font-size:0.82rem; color:#a04000;">⏳ ${esc(m.name)}</span>`).join('')}</div>` : ''}
         ${c.missing.length === 0 ? '<div style="font-size:0.85rem; color:#27ae60;">✅ 모두 받았어요.</div>' : ''}
     </div>`;
+    body.innerHTML = h;
+}
+
+
+// ── 👤 사람별 지급 이력 (관리자, 읽기 전용): 최근 26주에서 그 사람의 신청을 모두 모아 보여줌 ──
+rb.person = { id: '', rows: [], busy: false, err: '', seq: 0, cache: null, at: 0 };
+function rbPersonFillSel() {
+    const sel = $('rb-person-sel');
+    if (!sel) return;
+    const prev = rb.person.id, us = getUsers().filter(u => u && u.isActive !== false).sort((a, b) => koCmp(a.name, b.name));
+    const sig = us.map(u => u.id + ':' + u.name).join('|');
+    if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig;
+        sel.innerHTML = '<option value="">길드원을 선택하세요</option>' + us.map(u => `<option value="${Number(u.id)}">${esc(u.name)}</option>`).join('');
+    }
+    sel.value = prev;
+    if (!prev) { const b = $('rb-person-body'); if (b && !b.innerHTML) b.innerHTML = '<p style="color:#95a5a6; font-size:0.82rem; margin:0;">위 목록에서 고르거나, 순위의 이름을 눌러 보세요. 최근 26주의 신청·확정·지급 이력이 나와요.</p>'; }
+}
+async function rbPersonPick(id, scroll) {
+    if (!isAdmin) return;
+    rb.person.id = String(id || '');
+    const sel = $('rb-person-sel'); if (sel) sel.value = rb.person.id;
+    const body = $('rb-person-body');
+    if (!rb.person.id) { if (body) body.innerHTML = ''; rbPersonFillSel(); return; }
+    if (scroll && $('rb-person') && $('rb-person').scrollIntoView) $('rb-person').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await rbPersonLoad(false);
+}
+async function rbPersonLoad(force) {
+    const P = rb.person, body = $('rb-person-body');
+    if (!body || !depsOk()) return;
+    const my = ++P.seq;
+    if (!P.cache || force || Date.now() - P.at > 60000) {
+        body.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:10px; margin:0;">불러오는 중…</p>';
+        try {
+            const keys = rbRecentWeeks(26);
+            const snap = await db.ref('boss_reimburse').orderByKey().startAt(keys[keys.length - 1]).endAt(keys[0]).once('value'), out = [];
+            snap.forEach(wk => { Object.values(wk.val() || {}).forEach(q => { if (q && q.id) out.push(Object.assign({}, q, { _week: wk.key })); }); });
+            P.cache = out; P.at = Date.now(); P.err = '';
+        } catch (e) { P.err = e && e.message ? e.message : String(e); }
+    }
+    if (my !== P.seq) return;                                                // 그 사이 다른 사람을 골랐으면 이번 결과는 버림
+    if (P.err && !P.cache) { body.innerHTML = `<p style="color:#c0392b; font-size:0.85rem; margin:0;">불러오지 못했어요: ${esc(P.err)}</p>`; return; }
+    rbPersonRender();
+}
+function rbPersonRender() {
+    const P = rb.person, body = $('rb-person-body');
+    if (!body || !P.id || !P.cache) return;
+    const user = getUsers().find(u => String(u.id) === P.id);
+    const list = P.cache.filter(q => String(q.userId) === P.id).sort((a, b) => String(b._week).localeCompare(String(a._week)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const ok = list.filter(q => q.status === 'approved');
+    const total = ok.reduce((s, q) => s + rbAmount(q), 0), unpaid = ok.filter(q => !q.paid).reduce((s, q) => s + rbAmount(q), 0);
+    const pend = list.filter(q => q.status === 'pending').length;
+    const tile = (label, val, bg, color) => `<div style="flex:1; min-width:84px; background:${bg}; border-radius:8px; padding:9px; text-align:center;"><div style="font-size:0.72rem; color:#7f8c8d;">${label}</div><div style="font-size:0.95rem; font-weight:bold; color:${color};">${val}</div></div>`;
+    let h = `<div style="font-weight:bold; color:#2c3e50; margin-bottom:6px;">${esc(user ? user.name : (list[0] && list[0].name) || '')} <span style="font-weight:normal; font-size:0.76rem; color:#7f8c8d;">최근 26주</span></div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        ${tile('신청', list.length + '건', '#f4f6f7', '#5D6D7E')}
+        ${tile('확정 합계', fmt(total), '#e8f4fd', '#2980b9')}
+        ${tile('지급 완료', fmt(total - unpaid), '#d5f4e6', '#27ae60')}
+        ${tile('미지급', fmt(unpaid), unpaid ? '#fef9e7' : '#f4f6f7', unpaid ? '#d35400' : '#95a5a6')}
+    </div>`;
+    if (pend) h += `<div style="margin-bottom:8px; padding:7px 10px; background:#fef9e7; border-radius:8px; font-size:0.82rem; color:#d35400;">⏳ 확인 대기 ${pend}건 (확정 전이라 합계에 안 들어가요)</div>`;
+    if (!list.length) h += '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0;">최근 26주 동안 신청 기록이 없습니다.</p>';
+    else h += list.map(q => {
+        const st = q.status === 'approved' ? (q.paid ? ['💵 지급완료' + (q.paidAt ? ' ' + md(new Date(q.paidAt)) : ''), '#27ae60', '#eafaf1'] : ['✅ 확정 · 미지급', '#d35400', '#fef9e7'])
+            : q.status === 'pending' ? ['⏳ 확인 대기', '#a04000', '#fef9e7'] : ['❌ 반려', '#c0392b', '#fdedec'];
+        const amt = q.status === 'approved' ? fmt(rbAmount(q)) + ' ' + UNIT : (q.status === 'pending' ? '(예상 ' + fmt(rbAmount(q)) + ')' : '-');
+        return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:9px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white;">
+            <div><div style="font-weight:bold; color:#2c3e50; font-size:0.88rem;">${esc(rbWeekName(q._week))}</div>
+                <div style="font-size:0.78rem; color:#7f8c8d;">${esc(rbCntText(q))}${Number(q.extraAmount) ? ' · 추가 ' + fmt(q.extraAmount) : ''}</div></div>
+            <div style="text-align:right;"><div style="font-weight:bold; color:#2980b9;">${amt}</div>
+                <span style="display:inline-block; margin-top:2px; padding:2px 8px; border-radius:10px; font-size:0.74rem; font-weight:bold; color:${st[1]}; background:${st[2]};">${st[0]}</span></div>
+        </div>`;
+    }).join('');
     body.innerHTML = h;
 }
 
@@ -5713,7 +5793,7 @@ window.Settle = {
     openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
     showHistory, hideHistory, toggleReceived, cancelSettlement,
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
-    rbRankSet, rbRankLoad,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
+    rbRankSet, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
 
 initDropBox();   // 출석 탭의 드랍 칸 시작
