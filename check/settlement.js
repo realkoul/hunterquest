@@ -5655,6 +5655,7 @@ async function rbRankLoad(force) {
     r.busy = false;
     rbRankRender();
 }
+function rbRankNoReq(open) { rb.rank.noReqOpen = !!open; }                  // 새로 그려도 펼침 상태 유지
 function rbRankSet(k) { rb.rank.range = k; rbRankRender(); }
 function rbRankShow(v) { rb.rank.show = v; rbRankRender(); }
 function rbRankCalc() {                                    // 선택한 기간의 사람별 집계
@@ -5714,8 +5715,8 @@ function rbRankRender() {
     const noReq = c.missing.filter(m => !m.pending), pend = c.missing.filter(m => m.pending);
     h += `<div style="margin-top:12px; padding:10px 12px; background:#fdf6f5; border:1px solid #f5c6c0; border-radius:8px;">
         <div style="font-weight:bold; color:#c0392b; font-size:0.9rem; margin-bottom:6px;">🙅 못 받은 사람 ${c.missing.length}명 <span style="font-weight:normal; color:#7f8c8d; font-size:0.78rem;">(활동 중인 길드원 기준)</span></div>
-        ${noReq.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청 없음 ${noReq.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">${noReq.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:white; border:1px solid #e5c6c2; border-radius:12px; font-size:0.82rem; color:#2c3e50;">${esc(m.name)}</span>`).join('')}</div>` : ''}
-        ${pend.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청했지만 확정 대기 ${pend.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap;">${pend.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:#fef9e7; border:1px solid #f0d98c; border-radius:12px; font-size:0.82rem; color:#a04000;">⏳ ${esc(m.name)}</span>`).join('')}</div>` : ''}
+        ${pend.length ? `<div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:4px;">신청했지만 확정 대기 ${pend.length}명</div><div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px;">${pend.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:#fef9e7; border:1px solid #f0d98c; border-radius:12px; font-size:0.82rem; color:#a04000;">⏳ ${esc(m.name)}</span>`).join('')}</div>` : ''}
+        ${noReq.length ? `<details ${r.noReqOpen ? 'open' : ''} ontoggle="Settle.rbRankNoReq(this.open)"><summary style="cursor:pointer; font-size:0.8rem; color:#7f8c8d; padding:2px 0;">신청 없음 ${noReq.length}명 · 눌러서 펼치기</summary><div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">${noReq.map(m => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:white; border:1px solid #e5c6c2; border-radius:12px; font-size:0.82rem; color:#2c3e50;">${esc(m.name)}</span>`).join('')}</div></details>` : ''}
         ${c.missing.length === 0 ? '<div style="font-size:0.85rem; color:#27ae60;">✅ 모두 받았어요.</div>' : ''}
     </div>`;
     body.innerHTML = h;
@@ -5806,7 +5807,7 @@ window.Settle = {
     openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
     showHistory, hideHistory, toggleReceived, cancelSettlement,
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
-    rbRankSet, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
+    rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
 
 initDropBox();   // 출석 탭의 드랍 칸 시작
