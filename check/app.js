@@ -821,9 +821,9 @@ async function renderTodaySchedules() {
     if (!currentBoss) {
         container.innerHTML = antBannerHtml + scheduleTableHtml;
         if (bossCard) bossCard.innerHTML = `
-            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px;">
-                <span style="color:#7f8c8d; font-size:0.9rem; font-weight:bold;">진행 중인 보스 없음</span>
-                <span style="color:#95a5a6; font-size:0.8rem;">${nextBossHint() || '보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)'}</span>
+            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 12px;">
+                <span style="flex-basis:100%; color:#7f8c8d; font-size:1.1rem; font-weight:bold;">진행 중인 보스 없음</span>
+                <span style="flex-basis:100%; color:#7f8c8d; font-size:0.78rem;">${nextBossHint() || '보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)'}</span>
                 ${nextBossRichHtml()}
             </div>`;
         return;
@@ -5301,12 +5301,12 @@ function nextBossRichHtml() {
         const nxt = list.filter(x => x.open > cur).sort((a, b) => a.open - b.open)[0];
         if (!nxt) return '';
         const nm = (x) => escHtmlLocal(getBossDisplayName(x.s, ms));
-        const ourTag = '<span style="font-size:0.72rem; color:#fff; background:#2980b9; padding:1px 7px; border-radius:9px; font-weight:bold; margin-left:4px;">★ ' + escHtmlLocal(OUR_TEAM_NAME) + '팀</span>';
-        let h = `<span style="flex-basis:100%; font-size:0.9rem; color:#2c3e50;"><b>${nm(nxt)}</b> ${buildOmanTeamBadgeHtml(nxt.res, false, true)}${nxt.ours ? ourTag : ''}</span>`;
+        const ourTag = '<span style="font-size:0.66rem; color:#fff; background:#2980b9; padding:1px 7px; border-radius:9px; font-weight:bold; margin-left:4px;">★ ' + escHtmlLocal(OUR_TEAM_NAME) + '팀</span>';
+        let h = `<span style="flex-basis:100%; font-size:0.8rem; color:#2c3e50;"><b>${nm(nxt)}</b> ${buildOmanTeamBadgeHtml(nxt.res, false, true).replace("font-size:0.85rem", "font-size:0.8rem")}${nxt.ours ? ourTag : ''}</span>`;
         if (!nxt.ours) {
             const mine = list.find(x => x.t > cur && x.ours);
-            if (mine) h += `<span style="flex-basis:100%; font-size:0.82rem; color:#2980b9;">★ ${escHtmlLocal(OUR_TEAM_NAME)}팀 다음 보스 <b>${hm(mine.t)}</b> · ${nm(mine)}</span>`;
-            else h += `<span style="flex-basis:100%; font-size:0.8rem; color:#95a5a6;">오늘 남은 ${escHtmlLocal(OUR_TEAM_NAME)}팀 보스는 없어요</span>`;
+            if (mine) h += `<span style="flex-basis:100%; font-size:0.76rem; color:#2980b9;">★ ${escHtmlLocal(OUR_TEAM_NAME)}팀 다음 보스 <b>${hm(mine.t)}</b> · ${nm(mine)}</span>`;
+            else h += `<span style="flex-basis:100%; font-size:0.74rem; color:#95a5a6;">오늘 남은 ${escHtmlLocal(OUR_TEAM_NAME)}팀 보스는 없어요</span>`;
         }
         return h;
     } catch (e) { return ''; }
