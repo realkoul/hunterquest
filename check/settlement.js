@@ -86,7 +86,7 @@ function depsOk() {
     return typeof db !== 'undefined' && typeof users !== 'undefined' && typeof schedules !== 'undefined' && typeof isAdmin !== 'undefined';
 }
 const getUsers = () => (typeof users !== 'undefined' && Array.isArray(users)) ? users : [];
-const getSchedules = () => (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.filter(x => !x.adhoc) : [];      // 관리자 싸움 참여(adhoc)는 정규 일정이 아님
+const getSchedules = () => (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.filter(x => !x.adhoc) : [];      // 관리자 임시 출석 체크(adhoc)는 정규 일정이 아님
 const userById = (id) => getUsers().find(u => Number(u.id) === Number(id));
 const myNameList = () => (typeof getMyNames === 'function') ? getMyNames() : [];
 
@@ -2490,8 +2490,8 @@ function filterExcluded(data, from, to) {                      // 기간(from~to
     const skip = excludedBossIds(), out = {};
     Object.keys(data || {}).forEach(k => {
         const d = k.split('_')[0], rec = data[k];
-        if (rec && rec.adhocNoStats) return;                                  // 관리자 싸움 참여 중 [통계에 포함하지 않음]으로 연 것
-        if (d >= from && d <= to && !(rec && rec.adhocCount)) {            // (통계에 포함한 싸움 참여는 이름으로 제외하지 않음)
+        if (rec && rec.adhocNoStats) return;                                  // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
+        if (d >= from && d <= to && !(rec && rec.adhocCount)) {            // (통계에 포함한 임시 출석 체크는 이름으로 제외하지 않음)
             const bn = rec && rec.bossName;
             if (bn ? bossNameExcluded(bn) : skip.has(k.split('_').slice(1).join('_'))) return;
         }
@@ -2640,7 +2640,7 @@ function buildRecs(data, from, to, docs, grpOf) {              // 기간 안의 
     Object.keys(data || {}).forEach(key => {
         const date = key.split('_')[0], bossId = key.split('_').slice(1).join('_'), rec = data[key] || {}, att = rec.attendees || {};
         if (date < from || date > to || !Object.keys(att).length) return;                       // 기간 안에 출석 기록이 있는 보스만
-        if (rec.adhocNoStats) return;                                                              // 통계에 포함하지 않은 싸움 참여
+        if (rec.adhocNoStats) return;                                                              // 통계에 포함하지 않은 임시 출석 체크
         const scX = (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.find(x => x.id === bossId) : null, attendAfter = scX && Number(scX.attendAfter) >= 0 ? Math.floor(Number(scX.attendAfter)) : 0;       // 이 보스의 출석 마감(시작 몇 분 뒤까지)
         const tm = timeOf(bossId, rec), unknownTime = tm === '99:99', startMs = new Date(date + 'T00:00:00').setHours(unknownTime ? 12 : Number(tm.slice(0, 2)), unknownTime ? 0 : Number(tm.slice(3, 5)), 0, 0);
         if (unknownTime) { if (date > todayStr) return; }                                       // 시각을 모르는 기록은 미래 날짜만 제외
@@ -3766,7 +3766,7 @@ async function loadDistMonth(mk) {                             // 그 달의 출
             stats[uid] = { present: present, absent: total - present, total: total, weeks: wk, weeksUsed: n, rate: n ? sum / n : 0 };
         });
         const used = new Set(recs.map(x => sunKeyOf(x.date)));
-        const regCnt = (k) => Object.keys(docs[k] || {}).filter(x => String(x).indexOf('adhoc_') !== 0).length;        // 관리자 싸움 참여의 서버 배정(adhoc_…)은 세지 않음
+        const regCnt = (k) => Object.keys(docs[k] || {}).filter(x => String(x).indexOf('adhoc_') !== 0).length;        // 관리자 임시 출석 체크의 서버 배정(adhoc_…)은 세지 않음
         const inUse = keys.some(k => used.has(k) && regCnt(k) > 0);                // 이 달에 서버 배정이 하나라도 있으면(쓰다 만 상태) 빠진 주를 알리고, 하나도 없으면(서버 배정 대신 이미지 인식 팀 배정을 쓰는 경우) 알리지 않음
         const missing = !inUse ? [] : keys.filter(k => used.has(k) && regCnt(k) === 0).map(k => { const st = new Date(k + 'T00:00:00'), en = new Date(st); en.setDate(st.getDate() + 6); return md(st) + '~' + md(en); });
         state.distMonth = { key: mk, custom: isCustomKey(mk), label: periodLabel(mk), from: from, to: to, weeks: weeks.length, weekMeta: weeks.map(w => ({ start: w.start, end: w.end })), stats: stats, missing: missing, done: periodDone(mk), records: recs.length, at: Date.now() };
@@ -5870,22 +5870,22 @@ function rbPersonRender() {
 
 
 // ============================================================
-// ⚔️ 관리자 싸움 참여 — 정해진 스케줄 말고 급하게 출석을 받고 싶을 때 (출석 탭 맨 위, 관리자에게만 보임)
+// 🚨 관리자 임시 출석 체크 — 정해진 스케줄 말고 급하게 출석을 받고 싶을 때 (출석 탭 맨 위, 관리자에게만 보임)
 //   · 서버 · 출석 가능 시간(5/10/15/30분) · [통계에 포함 / 포함하지 않음]을 정해서 "지금" 바로 엽니다 (정규 보스 출석 시간 중에는 열 수 없음)
 //   · 열려 있는 동안만 오늘의 보스처럼 끼어들어(schedules 에 adhoc:true 로 잠깐 추가) 길드원 화면에 현재 보스로 나오고, 이름 카드의 [출석하기]로 출석함
 //     → 정규 스케줄 목록 · 서버 배정 · 출석률 설정 같은 화면에는 나오지 않음 (그 화면들은 정규 일정만 봄)
 //   · 저장: boss_adhoc/{id} (정의) + boss_attendance/{날짜}_{id} (출석 기록, 다른 보스와 같은 형식)
 //       통계에 포함하지 않음 → 기록에 adhocNoStats:true → 통계 · 내 출석 · 분배 계산이 이 기록을 건너뜀
 //       통계에 포함 → 다른 보스처럼 세어짐. 서버를 골랐으면 그 서버 사람만 분모에 들어가도록 서버 배정(boss_schedule_assignments)에 담당 서버로 기록
-//   · 일반 길드원도 열 수 있음 (내 이름이 등록된 사람 · 통계에는 들어가지 않는 상태로만 열림). 관리자가 [최근 싸움 참여]에서 확인하고 [통계에 넣기]로 바꿈
+//   · 일반 길드원도 열 수 있음 (내 이름이 등록된 사람 · 통계에는 들어가지 않는 상태로만 열림). 관리자가 [최근 임시 출석 체크]에서 확인하고 [통계에 넣기]로 바꿈
 //   · 마감 · 시간 연장 · 통계 포함 여부는 나중에도 바꿀 수 있음 (관리자) (출석 기록은 그대로 두고 계산에서만 넣고 뺌)
 // ============================================================
 const ADHOC_SERVERS = { all: '전체', jingir: '진기르', pandora: '판도라', support: '지원' };
 state.adhoc = { defs: {}, cnt: {}, cntAt: {}, formOpen: false, form: { name: '', server: 'all', after: 10, count: false }, on: false };
 const adhocTimeMin = (t) => { const p = String(t || '0:0').split(':').map(Number); return (p[0] || 0) * 60 + (p[1] || 0); };
 const adhocKey = (d) => d.date + '_' + d.id;
-const adhocLabel = (d) => '[싸움' + (d.server && d.server !== 'all' ? '·' + (ADHOC_SERVERS[d.server] || d.server) : '') + '] ' + (d.name || '싸움 참여');
-function adhocActive() {                                          // 지금 출석을 받고 있는 싸움 참여 (오늘 · 마감 안 함 · 출석 가능 시간 안)
+const adhocLabel = (d) => '[임시' + (d.server && d.server !== 'all' ? '·' + (ADHOC_SERVERS[d.server] || d.server) : '') + '] ' + (d.name || '임시 출석 체크');
+function adhocActive() {                                          // 지금 출석을 받고 있는 임시 출석 체크 (오늘 · 마감 안 함 · 출석 가능 시간 안)
     const now = nowD(), today = ymd(now), nm = now.getHours() * 60 + now.getMinutes();
     return Object.values(state.adhoc.defs).filter(d => d && d.id && d.date === today && !d.closedAt && nm >= adhocTimeMin(d.time) && nm <= adhocTimeMin(d.time) + (Number(d.after) || 10))
         .sort((a, b) => adhocTimeMin(a.time) - adhocTimeMin(b.time));
@@ -5893,7 +5893,7 @@ function adhocActive() {                                          // 지금 출�
 function adhocToSchedule(d) {
     return { id: d.id, name: adhocLabel(d), dayOfWeek: new Date(d.date + 'T00:00:00').getDay(), time: d.time, attendBefore: 0, attendAfter: Number(d.after) || 10, isActive: true, adhoc: true, adhocServer: d.server || 'all', adhocCount: !!d.countStats };
 }
-function adhocSync() {                                             // 열려 있는 싸움 참여를 schedules 에 끼워 넣거나 뺌. 바뀌었으면 true
+function adhocSync() {                                             // 열려 있는 임시 출석 체크를 schedules 에 끼워 넣거나 뺌. 바뀌었으면 true
     if (typeof schedules === 'undefined' || !Array.isArray(schedules)) return false;
     const act = adhocActive().map(adhocToSchedule), cur = schedules.filter(x => x.adhoc);
     const sig = (a) => a.map(x => x.id + ':' + x.attendAfter + ':' + x.name).join('|');
@@ -5901,7 +5901,7 @@ function adhocSync() {                                             // 열려 있
     schedules = schedules.filter(x => !x.adhoc).concat(act);
     return true;
 }
-async function adhocLoadCounts(force) {                            // 최근 싸움 참여마다 출석자 수 · 이름 (진행 중인 것은 자주, 지난 것은 한 번만)
+async function adhocLoadCounts(force) {                            // 최근 임시 출석 체크마다 출석자 수 · 이름 (진행 중인 것은 자주, 지난 것은 한 번만)
     if (!depsOk()) return;
     const act = new Set(adhocActive().map(d => d.id));
     const list = adhocRecent(8).filter(d => force || act.has(d.id) || !state.adhoc.cnt[d.id] || (act.has(d.id) && Date.now() - (state.adhoc.cntAt[d.id] || 0) > 8000));
@@ -5928,7 +5928,7 @@ function ensureAdhoc() {
     });
     setInterval(() => { adhocWatch(); if (isAdmin && adhocActive().length) renderAdhocBar(false); }, 10000);          // 진행 중에는 남은 시간을 10초마다 (출석 인원은 실시간)
 }
-function adhocWatch() {                                            // 진행 중인 싸움 참여의 출석 인원을 실시간으로 (출석하는 즉시 관리자 줄의 인원이 올라감)
+function adhocWatch() {                                            // 진행 중인 임시 출석 체크의 출석 인원을 실시간으로 (출석하는 즉시 관리자 줄의 인원이 올라감)
     const A = state.adhoc, act = isAdmin ? adhocActive()[0] : null, want = act ? act.id : '';
     if (A.watchId === want) return;
     if (A.watchRef) { try { A.watchRef.off('value', A.watchCb); } catch (e) { /* 무시 */ } }
@@ -5962,25 +5962,25 @@ function renderAdhocMember(box, force) {                          // 일반 길�
     if (act) {
         const mine = adhocMine(act);
         h = `<div style="border:2px solid #e74c3c; background:#fff5f4; border-radius:10px; padding:9px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div><div style="font-weight:bold; color:#c0392b; font-size:0.9rem;">⚔️ 싸움 참여 진행 중 · ${esc(act.name || '싸움 참여')}</div>
+            <div><div style="font-weight:bold; color:#c0392b; font-size:0.9rem;">🚨 임시 출석 체크 진행 중 · ${esc(act.name || '임시 출석 체크')}</div>
             <div style="font-size:0.78rem; color:#7f8c8d;">약 <b style="color:#c0392b;">${adhocRemain(act)}분</b> 남음 · 아래 이름 카드의 [출석하기]를 눌러 주세요 <span style="color:#95a5a6;">(통계 반영은 운영진이 확인해요)</span></div></div>
             ${mine ? `<button onclick="Settle.adhocClose('${act.id}')" style="padding:6px 12px; border:1px solid #c0392b; border-radius:8px; background:white; color:#c0392b; font-size:0.8rem; font-weight:bold; cursor:pointer;">⏹ 마감</button>` : ''}</div>`;
     } else if (A.formOpen) {
         const f = A.form;
         h = `<div style="border:2px solid #e74c3c; background:#fffaf9; border-radius:10px; padding:12px 14px; margin-bottom:8px;">
-            <div style="font-weight:bold; color:#c0392b; margin-bottom:2px;">⚔️ 싸움 참여 열기</div>
-            <div style="font-size:0.76rem; color:#95a5a6; margin-bottom:8px; line-height:1.5;">정해진 보스가 아닌 싸움에 참여했을 때 출석을 받아요. 출석은 기록되고, 통계에 넣을지는 운영진이 확인한 뒤 정해요.</div>
-            <input id="adhoc-name" type="text" maxlength="30" value="${esc(f.name)}" oninput="Settle.adhocForm('name', this.value)" placeholder="어떤 싸움인지 (선택) 예: 성혈 방어" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1.5px solid #d0d0d0; border-radius:8px; font-size:0.9rem; margin-bottom:10px;">
+            <div style="font-weight:bold; color:#c0392b; margin-bottom:2px;">🚨 임시 출석 체크 열기</div>
+            <div style="font-size:0.76rem; color:#95a5a6; margin-bottom:8px; line-height:1.5;">정해진 보스 스케줄이 아닌 급한 상황에서 출석을 받아요. 출석은 기록되고, 통계에 넣을지는 운영진이 확인한 뒤 정해요.</div>
+            <input id="adhoc-name" type="text" maxlength="30" value="${esc(f.name)}" oninput="Settle.adhocForm('name', this.value)" placeholder="어떤 일정인지 (선택) 예: 성혈 방어" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1.5px solid #d0d0d0; border-radius:8px; font-size:0.9rem; margin-bottom:10px;">
             <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">대상 서버</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">${Object.keys(ADHOC_SERVERS).map(k => `<button onclick="Settle.adhocForm('server', '${k}')" style="${btn(f.server === k, '#2c3e50')}">${ADHOC_SERVERS[k]}</button>`).join('')}</div>
             <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">출석 받는 시간 (지금부터)</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">${[5, 10, 15, 30].map(m => `<button onclick="Settle.adhocForm('after', ${m})" style="${btn(f.after === m, '#2980b9')}">${m}분</button>`).join('')}</div>
             <div style="display:flex; gap:6px;">
-                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">⚔️ 지금 열기</button>
+                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">🚨 지금 열기</button>
                 <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
             </div></div>`;
     } else {
-        h = `<div style="margin-bottom:8px;"><button onclick="Settle.adhocToggleForm(true)" style="padding:7px 14px; border:1.5px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.82rem; font-weight:bold; cursor:pointer;">⚔️ 싸움 참여 열기</button></div>`;
+        h = `<div><button onclick="Settle.adhocToggleForm(true)" style="padding:6px 14px; border:1.5px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.82rem; font-weight:bold; cursor:pointer;">🚨 임시 출석 체크 열기</button></div>`;
     }
     box.innerHTML = h;
 }
@@ -5992,11 +5992,14 @@ function renderAdhocBar(force) {
     if (!act && A.formOpen && !force) return;                                       // 입력 중에는 주기적으로 다시 그리지 않음
     const btn = (on, color) => `padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${on ? 'background:' + color + '; color:white; border:2px solid ' + color + ';' : 'background:white; color:' + color + '; border:2px solid #d5d8dc;'}`;
     let h = '';
+    const rec = adhocRecent(6), pendN = Object.values(state.adhoc.defs).filter(x => x && x.createdBy === 'member' && !x.reviewed).length;
+    const idle = !act && !A.formOpen;
+    const idleBtn = `<button onclick="event.preventDefault(); event.stopPropagation(); Settle.adhocToggleForm(true)" style="padding:6px 14px; border:2px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.82rem; font-weight:bold; cursor:pointer;">🚨 임시 출석 체크 시작</button>`;
     if (act) {
         const c = state.adhoc.cnt[act.id], left = adhocRemain(act);
         h += `<div style="border:2px solid #e74c3c; background:#fff5f4; border-radius:10px; padding:10px 14px; margin-bottom:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <div style="font-weight:bold; color:#c0392b; font-size:0.95rem;">⚔️ 싸움 참여 진행 중 · ${esc(act.name || '싸움 참여')}</div>
+                <div style="font-weight:bold; color:#c0392b; font-size:0.95rem;">🚨 임시 출석 체크 진행 중 · ${esc(act.name || '임시 출석 체크')}</div>
                 ${adhocStatsBadge(act)}
             </div>
             <div style="font-size:0.82rem; color:#7f8c8d; margin:4px 0 8px;">대상 서버 <b>${esc(ADHOC_SERVERS[act.server] || '전체')}</b> · ${esc(act.time)} 시작 · 약 <b style="color:#c0392b;">${left}분</b> 남음 · 출석 <b style="color:#2c3e50;">${c ? c.n : 0}명</b></div>
@@ -6008,7 +6011,7 @@ function renderAdhocBar(force) {
     } else if (A.formOpen) {
         const f = A.form;
         h += `<div style="border:2px solid #e74c3c; background:#fffaf9; border-radius:10px; padding:12px 14px; margin-bottom:8px;">
-            <div style="font-weight:bold; color:#c0392b; margin-bottom:8px;">⚔️ 싸움 참여 열기</div>
+            <div style="font-weight:bold; color:#c0392b; margin-bottom:8px;">🚨 임시 출석 체크 열기</div>
             <input id="adhoc-name" type="text" maxlength="30" value="${esc(f.name)}" oninput="Settle.adhocForm('name', this.value)" placeholder="이름 (선택) 예: 급하게 잡은 보스" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1.5px solid #d0d0d0; border-radius:8px; font-size:0.9rem; margin-bottom:10px;">
             <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">대상 서버</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">${Object.keys(ADHOC_SERVERS).map(k => `<button onclick="Settle.adhocForm('server', '${k}')" style="${btn(f.server === k, '#2c3e50')}">${ADHOC_SERVERS[k]}</button>`).join('')}</div>
@@ -6021,19 +6024,18 @@ function renderAdhocBar(force) {
             </div>
             <div style="font-size:0.76rem; color:#95a5a6; line-height:1.5; margin-bottom:10px;">${f.count ? '출석률 계산(통계 · 내 출석 · 분배)에 다른 보스처럼 들어가요. ' + (f.server === 'all' ? '모든 서버 사람이 대상이라 못 한 사람은 불참으로 계산돼요.' : (ADHOC_SERVERS[f.server]) + ' 서버 사람만 대상이라 못 한 사람은 불참으로 계산돼요 (다른 서버 사람이 출석하면 쟁 참여로 인정).') : '출석은 기록되지만 출석률 계산에는 들어가지 않아요. 나중에 [통계에 넣기]로 바꿀 수 있어요.'}</div>
             <div style="display:flex; gap:6px;">
-                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">⚔️ 지금 열기</button>
+                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">🚨 지금 열기</button>
                 <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
             </div></div>`;
     } else {
-        h += `<div style="margin-bottom:8px;"><button onclick="Settle.adhocToggleForm(true)" style="padding:8px 16px; border:2px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.86rem; font-weight:bold; cursor:pointer;">⚔️ 싸움 참여 시작 (관리자)</button></div>`;
+        if (!rec.length) h += `<div>${idleBtn}</div>`;                              // 기록이 있으면 아래 한 줄(summary)에 버튼과 함께 나옴
     }
-    const rec = adhocRecent(6), pendN = Object.values(state.adhoc.defs).filter(x => x && x.createdBy === 'member' && !x.reviewed).length;
     if (rec.length) {
-        h += `<details ${pendN ? 'open' : ''} style="margin-bottom:8px;"><summary style="cursor:pointer; font-size:0.78rem; color:${pendN ? '#d35400' : '#95a5a6'}; ${pendN ? 'font-weight:bold;' : ''}">🗂 최근 싸움 참여 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''}</summary><div style="margin-top:6px;">${rec.map(d => {
+        h += `<details ${pendN ? 'open' : ''} style="margin-bottom:${idle ? 0 : 8}px;"><summary style="cursor:pointer; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:0.78rem; color:${pendN ? '#d35400' : '#95a5a6'}; ${pendN ? 'font-weight:bold;' : ''}">${idle ? idleBtn : ''}<span>🗂 최근 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''} ▾</span></summary><div style="margin-top:6px;">${rec.map(d => {
             const c = state.adhoc.cnt[d.id], open = act && act.id === d.id;
             return `<div style="padding:8px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white; font-size:0.84rem;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <div><b style="color:#2c3e50;">${esc(d.name || '싸움 참여')}</b>${d.createdBy === 'member' ? ` <span style="padding:1px 7px; background:#e8f4fd; color:#2980b9; border-radius:9px; font-size:0.7rem; font-weight:bold;">👤 ${esc(d.creatorName || '길드원')}</span>${d.reviewed ? '' : ' <span style="padding:1px 7px; background:#fdebd0; color:#d35400; border-radius:9px; font-size:0.7rem; font-weight:bold;">확인 필요</span>'}` : ''} <span style="color:#95a5a6; font-size:0.76rem;">${esc(d.date.slice(5))} ${esc(d.time)} · ${esc(ADHOC_SERVERS[d.server] || '전체')} · ${Number(d.after) || 10}분${open ? ' · 진행 중' : (d.closedAt ? ' · 마감함' : '')}</span></div>
+                    <div><b style="color:#2c3e50;">${esc(d.name || '임시 출석 체크')}</b>${d.createdBy === 'member' ? ` <span style="padding:1px 7px; background:#e8f4fd; color:#2980b9; border-radius:9px; font-size:0.7rem; font-weight:bold;">👤 ${esc(d.creatorName || '길드원')}</span>${d.reviewed ? '' : ' <span style="padding:1px 7px; background:#fdebd0; color:#d35400; border-radius:9px; font-size:0.7rem; font-weight:bold;">확인 필요</span>'}` : ''} <span style="color:#95a5a6; font-size:0.76rem;">${esc(d.date.slice(5))} ${esc(d.time)} · ${esc(ADHOC_SERVERS[d.server] || '전체')} · ${Number(d.after) || 10}분${open ? ' · 진행 중' : (d.closedAt ? ' · 마감함' : '')}</span></div>
                     <div style="display:flex; align-items:center; gap:6px;">${adhocStatsBadge(d)}<b style="color:#2980b9;">${c ? c.n : '…'}명</b></div>
                 </div>
                 ${c && c.n ? `<div style="font-size:0.76rem; color:#7f8c8d; margin-top:4px; line-height:1.5;">${c.names.map(esc).join(', ')}</div>` : ''}
@@ -6054,13 +6056,13 @@ async function adhocCreate() {
     if (!isAdmin && !me) { alert('[내 이름]을 먼저 등록해 주세요.'); return; }
     if (!isAdmin) {                                                                                // 길드원이 하루에 너무 많이 열지 못하게 (하루 3번)
         const today0 = ymd(nowD());
-        if (Object.values(state.adhoc.defs).filter(x => x && x.date === today0 && x.createdBy === 'member').length >= 3) { alert('길드원이 연 싸움 참여는 하루 3번까지예요.\n더 필요하면 운영진에게 요청해 주세요.'); return; }
+        if (Object.values(state.adhoc.defs).filter(x => x && x.date === today0 && x.createdBy === 'member').length >= 3) { alert('길드원이 연 임시 출석 체크는 하루 3번까지예요.\n더 필요하면 운영진에게 요청해 주세요.'); return; }
     }
-    if (adhocActive().length) { alert('이미 진행 중인 싸움 참여가 있어요. 먼저 마감해 주세요.'); return; }
+    if (adhocActive().length) { alert('이미 진행 중인 임시 출석 체크가 있어요. 먼저 마감해 주세요.'); return; }
     const reg = (typeof getCurrentBoss === 'function') ? getCurrentBoss() : null;
     if (reg && !reg.adhoc) { alert('지금은 정규 보스 출석 시간이에요.\n\n' + reg.time + ' ' + reg.name + '\n\n그 보스의 출석 시간이 끝난 뒤에 열어 주세요.'); return; }
     const f = state.adhoc.form, now = nowD(), date = ymd(now), time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    const name = String(f.name || '').trim().slice(0, 30) || '싸움 참여';
+    const name = String(f.name || '').trim().slice(0, 30) || '임시 출석 체크';
     const id = 'adhoc_' + date.replace(/-/g, '') + '_' + time.replace(':', '') + '_' + Math.random().toString(36).slice(2, 6);
     const def = { id: id, name: name, date: date, time: time, after: Number(f.after) || 10, server: f.server || 'all', countStats: isAdmin && !!f.count, createdAt: new Date().toISOString() };
     if (!isAdmin) { def.createdBy = 'member'; def.creatorName = me; def.reviewed = false; }
@@ -6081,7 +6083,7 @@ async function adhocCreate() {
 async function adhocClose(id) {
     const d = state.adhoc.defs[id];
     if (!d || !(isAdmin || adhocMine(d))) return;
-    if (!confirm('싸움 참여를 지금 마감할까요?\n\n지금까지 출석한 사람은 그대로 기록돼요.')) return;
+    if (!confirm('임시 출석 체크를 지금 마감할까요?\n\n지금까지 출석한 사람은 그대로 기록돼요.')) return;
     try { await db.ref('boss_adhoc/' + id + '/closedAt').set(new Date().toISOString()); } catch (e) { alert('❌ 마감하지 못했어요: ' + e.message); }
 }
 async function adhocExtend(id, m) {
@@ -6093,10 +6095,10 @@ async function adhocExtend(id, m) {
 async function adhocSetStats(id, count) {
     const d = state.adhoc.defs[id];
     if (!isAdmin || !d) return;
-    const label = esc(d.name || '싸움 참여');
+    const label = esc(d.name || '임시 출석 체크');
     const msg = count
-        ? '"' + (d.name || '싸움 참여') + '"을(를) 출석 통계에 넣을까요?\n\n· ' + (d.server && d.server !== 'all' ? ADHOC_SERVERS[d.server] + ' 서버 사람' : '모든 길드원') + '이 대상이 돼요.\n· 출석하지 않은 사람은 불참으로 계산돼요.\n· 통계 · 내 출석 · 분배에 바로 반영돼요.'
-        : '"' + (d.name || '싸움 참여') + '"을(를) 출석 통계에서 뺄까요?\n\n출석 기록은 남고, 출석률 계산에서만 빠져요.';
+        ? '"' + (d.name || '임시 출석 체크') + '"을(를) 출석 통계에 넣을까요?\n\n· ' + (d.server && d.server !== 'all' ? ADHOC_SERVERS[d.server] + ' 서버 사람' : '모든 길드원') + '이 대상이 돼요.\n· 출석하지 않은 사람은 불참으로 계산돼요.\n· 통계 · 내 출석 · 분배에 바로 반영돼요.'
+        : '"' + (d.name || '임시 출석 체크') + '"을(를) 출석 통계에서 뺄까요?\n\n출석 기록은 남고, 출석률 계산에서만 빠져요.';
     if (!confirm(msg)) return;
     const key = adhocKey(d), up = {};
     up['boss_adhoc/' + id + '/countStats'] = !!count;
@@ -6123,7 +6125,7 @@ async function adhocDelete(id) {
     const d = state.adhoc.defs[id], c = state.adhoc.cnt[id];
     if (!isAdmin || !d) return;
     if (c && c.n > 0) { alert('출석한 사람이 있는 기록은 지울 수 없어요. 통계에서 빼는 방식을 써 주세요.'); return; }
-    if (!confirm('"' + (d.name || '싸움 참여') + '" 기록을 지울까요?\n\n출석한 사람이 없는 싸움 참여라 지워도 통계에는 영향이 없어요.')) return;
+    if (!confirm('"' + (d.name || '임시 출석 체크') + '" 기록을 지울까요?\n\n출석한 사람이 없는 임시 출석 체크라 지워도 통계에는 영향이 없어요.')) return;
     const up = {};
     up['boss_adhoc/' + id] = null; up['boss_attendance/' + adhocKey(d)] = null; up['boss_schedule_assignments/' + sunKeyOf(d.date) + '/' + id] = null;
     try { await db.ref().update(up); delete state.adhoc.defs[id]; delete state.adhoc.cnt[id]; adhocSync(); renderAdhocBar(true); } catch (e) { alert('❌ 지우지 못했어요: ' + e.message); }
@@ -6161,7 +6163,7 @@ initDistAdmin();   // 관리 탭의 [💰 분배 비율] 카드
 initSupportAdmin(); // 관리 탭의 [🤝 지원조 명단 관리] 카드 (길드원 명단 관리 바로 아래)
 initPartToggle();  // 출석 탭 [출석하기]와 [내 출석] 사이의 "이 스케줄을 출석률에 포함" 체크 칸 (관리자)
 initGuide();       // 하단 메뉴 [사이트이용법] 탭
-initAdhoc();       // 출석 탭 맨 위 [⚔️ 싸움 참여] (관리자)
+initAdhoc();       // 출석 탭 맨 위 [🚨 임시 출석 체크] (관리자)
 initTeamRules();   // 지원조 규칙 + 통계 통일
 initStatsWeek();     // 통계 탭: 이번 주 + 지난 3주 선택
 initRename();      // 관리 탭 길드원 수정 창: 관리자 전용 이름 변경 + 기기의 [내 이름] 자동 이전

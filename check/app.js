@@ -303,7 +303,7 @@ function refreshTimeBasedUI() {
 
 // 보스 선택 드롭다운 채우기
 function populateBossSelector() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('boss-selector');
     if (!selector) return;
     
@@ -568,7 +568,7 @@ function normalizeStatus(data) {
 //   status: 'present' (보스 시간 10분 전 ~ 보스 시작 시간) | null
 //   message: 사용자 안내 문구
 // 보스별 출석 가능 시간: 시작 몇 분 전부터(attendBefore, 기본 10) ~ 시작 몇 분 뒤까지(attendAfter, 기본 0). 설정이 없으면 예전과 같음.
-// 정규 스케줄만 (관리자 싸움 참여는 schedules 에 잠깐 끼어들기 때문에, 주간 목록·서버 배정·보스 설정 같은 화면에서는 뺌)
+// 정규 스케줄만 (관리자 임시 출석 체크는 schedules 에 잠깐 끼어들기 때문에, 주간 목록·서버 배정·보스 설정 같은 화면에서는 뺌)
 function regSchedules() { return schedules.filter(s => !s.adhoc); }
 function bossWindow(boss) {
     const b = boss ? Number(boss.attendBefore) : NaN, f = boss ? Number(boss.attendAfter) : NaN;
@@ -1464,7 +1464,7 @@ function updateAttendance(userId, requestedStatus, targetServer) {
 
 // 스케줄 렌더링
 function renderSchedules() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('weekly-schedules-calendar');
     if (!container) return; // 주간출석현황 탭이 아니면 종료
     
@@ -1642,7 +1642,7 @@ function renderSchedules() {
 
 // 관리페이지용 스케줄 리스트 렌더링
 function renderSchedulesList() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('schedules-list');
     if (!container) return;
     
@@ -1950,7 +1950,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
-        if (attendance && attendance.adhocNoStats) return;              // 관리자 싸움 참여 중 [통계에 포함하지 않음]으로 연 것
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -1976,7 +1976,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
-        if (attendance && attendance.adhocNoStats) return;              // 관리자 싸움 참여 중 [통계에 포함하지 않음]으로 연 것
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -2188,7 +2188,7 @@ async function exportToCSV() {
             const dateStr  = formatLocalDate(date);
             const dayIdx   = date.getDay();
             const monthDay = `${date.getMonth()+1}-${date.getDate()}`;
-            const daySchedules = schedules
+            const daySchedules = regSchedules()
                 .filter(s => s.dayOfWeek === dayIdx)
                 .sort((a, b) => a.time.localeCompare(b.time));
             daySchedules.forEach(boss => {
@@ -2265,20 +2265,19 @@ async function exportToCSV() {
         wsData.push(row2);
 
         // 데이터 행
+        const rates = exportCalcRates(attendanceData, weekStart, await exportLoadAssignDocs(weekStart));
         users.forEach(user => {
-            let attendCount = 0, totalCount = 0;
+            const rt = rates[String(user.id)] || { present: 0, rateStr: '0%' };
+            const attendCount = rt.present;
             const cells = [null, null, null]; // 이름/참석/참석률은 나중에 채움
             weekData.forEach(d => {
                 const raw    = d.attendees[String(user.id)] !== undefined
                                 ? d.attendees[String(user.id)] : d.attendees[user.id];
                 const status = normalizeStatus(raw);
                 const isO    = status === 'present' || status === 'late';
-                if (isO) attendCount++;
-                if (isO || status === 'absent') totalCount++;
                 cells.push(isO ? { v:'O', s: S_O } : { v:'', s: S_DATA });
             });
-            const rate = totalCount > 0 ? Math.round(attendCount/totalCount*100) : 0;
-            const rateStr = rate + '%';
+            const rateStr = rt.rateStr;
             cells[0] = { v: user.name,     s: S_NAME };
             cells[1] = { v: attendCount,   s: S_DATA };
             cells[2] = { v: rateStr,       s: rateStyle(rateStr) };
@@ -2548,7 +2547,8 @@ async function exportToGoogleSheets() {
         console.log('📦 출석 데이터:', Object.keys(attendanceData).length, '개');
 
         updateStatus('스크린샷 형식 생성 중...');
-        const rows = generateScreenshotFormatRows(attendanceData, weekStart);
+        const assignDocs = await exportLoadAssignDocs(weekStart);
+        const rows = generateScreenshotFormatRows(attendanceData, weekStart, assignDocs);
         
         console.log('📋 생성된 행:', rows.length, '행 x', rows[0]?.length || 0, '열');
         console.log('📋 데이터 미리보기:', rows.slice(0, 3));
@@ -2608,9 +2608,70 @@ async function exportToGoogleSheets() {
     }
 }
 
+// ===== 내보내기(구글 시트 · 엑셀)용 출석 집계 — 통계 화면(calculateStats)과 같은 규칙 =====
+//  · 출석률 = 출석 ÷ (그 서버가 참여 대상이었던 보스 수).  체크 안 한 사람도 불참으로 계산 (예전에는 "출석·불참으로 찍힌 것"만 분모라 거의 100%로 나왔음)
+//  · 서버 배정(boss_schedule_assignments)이 있으면 그 서버만 대상, 배정이 없으면 모든 서버가 대상
+//  · [통계에 포함하지 않음] 임시 출석 체크는 제외
+async function exportLoadAssignDocs(weekStart) {
+    const docs = {};
+    const keys = new Set();
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(weekStart); d.setDate(d.getDate() + i);
+        keys.add(formatDate2(getWeekStartSun(d)));
+    }
+    await Promise.all([...keys].map(async (k) => {
+        try { docs[k] = (await db.ref(getAssignPath(k)).once('value')).val() || {}; } catch (e) { docs[k] = {}; }
+    }));
+    return docs;
+}
+function exportCalcRates(attendanceData, weekStart, assignDocs) {
+    const startStr = formatLocalDate(weekStart);
+    const endD = new Date(weekStart); endD.setDate(endD.getDate() + 6);
+    const endStr = formatLocalDate(endD);
+    const SV = ['jingir', 'pandora', 'support'];
+    const serverCnt = { jingir: 0, pandora: 0, support: 0 };
+    const per = {};
+    users.forEach(u => { per[String(u.id)] = { present: 0, total: 0, rateStr: '0%' }; });
+    let allCnt = 0;
+    const attended = (v) => { const st = normalizeStatus(v); return st === 'present' || st === 'late'; };
+    Object.entries(attendanceData || {}).forEach(([key, rec]) => {
+        const dateStr = key.split('_')[0];
+        if (dateStr < startStr || dateStr > endStr) return;
+        if (!rec || rec.adhocNoStats) return;
+        const att = rec.attendees || {};
+        if (Object.keys(att).length === 0) return;
+        const bossId = key.split('_').slice(1).join('_');
+        const sunKey = formatDate2(getWeekStartSun(new Date(dateStr + 'T00:00:00')));
+        const entry = (assignDocs && assignDocs[sunKey]) ? assignDocs[sunKey][bossId] : null;
+        const assigned = entry ? (entry.assignedServers || []) : [];
+        allCnt++;
+        SV.forEach(sv => {
+            const isSv = assigned.length === 0 || assigned.includes(sv);
+            const hasAtt = !isSv && users.some(u => u.server === sv && attended(att[String(u.id)] !== undefined ? att[String(u.id)] : att[u.id]));
+            if (isSv || hasAtt) serverCnt[sv]++;
+        });
+        users.forEach(u => {
+            const uid = String(u.id);
+            const raw = att[uid] !== undefined ? att[uid] : att[u.id];
+            const ok = attended(raw);
+            const userAssigned = assigned.length === 0 || assigned.includes(u.server);
+            if (!userAssigned && !ok) return;
+            per[uid].total++;
+            if (ok) per[uid].present++;
+        });
+    });
+    users.forEach(u => {
+        const r = per[String(u.id)];
+        const den = serverCnt[u.server] || allCnt;
+        r.den = den;
+        r.rateStr = den > 0 ? (Math.round(r.present / den * 1000) / 10) + '%' : '0%';
+    });
+    return per;
+}
+
 // 스크린샷 형식 행 생성
 // 형식: 사용자별로 각 날짜/보스에 출석했는지 표시
-function generateScreenshotFormatRows(attendanceData, weekStart) {
+function generateScreenshotFormatRows(attendanceData, weekStart, assignDocs) {
     // weekStart 인자 없으면 이번 주 시작일(수요일)로 폴백
     if (!weekStart) {
         weekStart = getWeekStart();
@@ -2626,7 +2687,7 @@ function generateScreenshotFormatRows(attendanceData, weekStart) {
         const monthDay = `${date.getMonth() + 1}-${date.getDate()}`;
         
         // 해당 요일의 스케줄 가져오기
-        const daySchedules = schedules
+        const daySchedules = regSchedules()
             .filter(s => s.dayOfWeek === dayOfWeek)
             .sort((a, b) => a.time.localeCompare(b.time));
         
@@ -2672,28 +2733,14 @@ function generateScreenshotFormatRows(attendanceData, weekStart) {
     rows.push(header2);
     
     // 각 사용자별로 행 생성
+    const rates = exportCalcRates(attendanceData, weekStart, assignDocs);
     users.forEach(user => {
         const row = [];
-        
-        // 참석 통계 계산
-        let attendCount = 0;
-        let totalCount = 0;
-        
-        weekData.forEach(data => {
-            const status = normalizeStatus(data.attendees[user.id]);
-            if (status === 'present' || status === 'late') {
-                attendCount++;
-            }
-            if (status === 'present' || status === 'late' || status === 'absent') {
-                totalCount++;
-            }
-        });
-        
-        const rate = totalCount > 0 ? Math.round(attendCount / totalCount * 100) : 0;
-        
-        // 왼쪽: 이름, 참석횟수, 참석률
-        row.push(user.name, attendCount, rate + '%');
-        
+        const rt = rates[String(user.id)] || { present: 0, rateStr: '0%' };
+
+        // 왼쪽: 이름, 참석횟수, 참석률 (통계 화면과 같은 규칙)
+        row.push(user.name, rt.present, rt.rateStr);
+
         // 오른쪽: 각 보스별 출석 표시 (출석했으면 O 표시)
         weekData.forEach(data => {
             const status = normalizeStatus(data.attendees[user.id]);
@@ -3496,7 +3543,7 @@ function saveRelics() {
 
 // 관리페이지 보스 선택 드롭다운 채우기
 function populateAdminBossSelector() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('admin-boss-selector');
     if (!selector) return;
     
@@ -4794,7 +4841,7 @@ function loadWeekAssignment() {
 // [{floor:'1', team:'정훈'}, {floor:'6', team:'고은'}] 형태. 인식 불가하면 null.
 // 판도라/지원은 아직 이 형식의 이미지가 캘리브레이션되어 있지 않아 null 반환.
 function getOmanTeamForSchedule(schedule, serverKey) {
-    if (schedule && schedule.adhoc) return null;           // 관리자 싸움 참여는 담당 팀 개념이 없음
+    if (schedule && schedule.adhoc) return null;           // 관리자 임시 출석 체크는 담당 팀 개념이 없음
     // 서버별로 각자 올린 이미지에서 인식한 결과를 사용 (진기르/판도라/지원 다 지원)
     const serverCache = omanTeamAssignmentCache[serverKey];
     if (!serverCache) return null; // 이 서버는 아직 인식 데이터가 없음(이미지 미업로드 등)
@@ -5641,7 +5688,7 @@ function previewScheduleImage(input) {
 
 // AI 분석 실행
 async function analyzeScheduleImage() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!scheduleImgBase64) return;
 
     // 관리자 확인
@@ -5921,7 +5968,7 @@ const DAY_NAMES = ['일','월','화','수','목','금','토'];
 
 // 서버 선택
 function selectAssignServer(serverKey) {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     currentAssignServer = serverKey;
     assignSelected = new Set();
 
@@ -5981,7 +6028,7 @@ function selectAssignServer(serverKey) {
 
 // 달력 렌더링
 function renderAssignCalendar() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const color = SERVER_COLORS[currentAssignServer] || '#3498db';
     const dow = [0,1,2,3,4,5,6]; // 일~토
     const dayLabels = ['일','월','화','수','목','금','토'];
@@ -6132,7 +6179,7 @@ function toggleAssignSub(scheduleId, side) {
 
 // 전체 선택/해제
 function selectAllAssign(selectAll) {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (selectAll) {
         schedules.forEach(s => {
             const slash = s.name.includes('/');
@@ -6163,7 +6210,7 @@ function updateAssignCount() {
 
 // Firebase에 저장
 async function applyServerAssignment() {
-    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!currentAssignServer) return;
     if (!isAdmin) {
         const pw = prompt('관리자 비밀번호를 입력하세요:');
