@@ -5980,7 +5980,7 @@ function renderAdhocMember(box, force) {                          // 일반 길�
                 <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
             </div></div>`;
     } else {
-        h = `<div><button onclick="Settle.adhocToggleForm(true)" style="padding:6px 14px; border:1.5px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.82rem; font-weight:bold; cursor:pointer;">🚨 임시 출석 체크 열기</button></div>`;
+        h = `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border:1px solid #e0e0e0; border-radius:10px; background:white;"><span style="font-weight:bold; color:#2c3e50; font-size:0.92rem;">🚨 임시 출석 체크</span><button onclick="Settle.adhocToggleForm(true)" style="padding:5px 14px; border:1.5px solid #e74c3c; border-radius:16px; background:white; color:#c0392b; font-size:0.8rem; font-weight:bold; cursor:pointer; white-space:nowrap;">열기</button></div>`;
     }
     box.innerHTML = h;
 }
@@ -5994,7 +5994,7 @@ function renderAdhocBar(force) {
     let h = '';
     const rec = adhocRecent(6), pendN = Object.values(state.adhoc.defs).filter(x => x && x.createdBy === 'member' && !x.reviewed).length;
     const idle = !act && !A.formOpen;
-    const idleBtn = `<button onclick="event.preventDefault(); event.stopPropagation(); Settle.adhocToggleForm(true)" style="padding:6px 14px; border:2px solid #e74c3c; border-radius:20px; background:white; color:#c0392b; font-size:0.82rem; font-weight:bold; cursor:pointer;">🚨 임시 출석 체크 시작</button>`;
+    const idleBtn = `<button onclick="event.preventDefault(); event.stopPropagation(); Settle.adhocToggleForm(true)" style="padding:5px 14px; border:1.5px solid #e74c3c; border-radius:16px; background:white; color:#c0392b; font-size:0.8rem; font-weight:bold; cursor:pointer; white-space:nowrap;">시작</button>`;
     if (act) {
         const c = state.adhoc.cnt[act.id], left = adhocRemain(act);
         h += `<div style="border:2px solid #e74c3c; background:#fff5f4; border-radius:10px; padding:10px 14px; margin-bottom:8px;">
@@ -6028,10 +6028,11 @@ function renderAdhocBar(force) {
                 <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
             </div></div>`;
     } else {
-        if (!rec.length) h += `<div>${idleBtn}</div>`;                              // 기록이 있으면 아래 한 줄(summary)에 버튼과 함께 나옴
+        if (!rec.length) h += `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border:1px solid #e0e0e0; border-radius:10px; background:white;"><span style="font-weight:bold; color:#2c3e50; font-size:0.92rem;">🚨 임시 출석 체크</span>${idleBtn}</div>`;                              // 기록이 있으면 아래 한 줄(summary)에 버튼과 함께 나옴
     }
     if (rec.length) {
-        h += `<details ${pendN ? 'open' : ''} style="margin-bottom:${idle ? 0 : 8}px;"><summary style="cursor:pointer; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:0.78rem; color:${pendN ? '#d35400' : '#95a5a6'}; ${pendN ? 'font-weight:bold;' : ''}">${idle ? idleBtn : ''}<span>🗂 최근 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''} ▾</span></summary><div style="margin-top:6px;">${rec.map(d => {
+        const chipTxt = `최근 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''} ▾`;
+        h += `<details ${pendN ? 'open' : ''} style="${idle ? 'border:1px solid #e0e0e0; border-radius:10px; background:white;' : 'margin-bottom:8px;'}"><summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; ${idle ? 'padding:10px 14px;' : 'font-size:0.78rem;'} color:${pendN ? '#d35400' : '#95a5a6'}; ${pendN ? 'font-weight:bold;' : ''}">${idle ? `<span style="font-weight:bold; color:#2c3e50; font-size:0.92rem;">🚨 임시 출석 체크 <span style="margin-left:6px; font-size:0.75rem; font-weight:${pendN ? 'bold' : 'normal'}; color:${pendN ? '#d35400' : '#95a5a6'};">${chipTxt}</span></span>${idleBtn}` : `<span>🗂 ${chipTxt}</span>`}</summary><div style="${idle ? 'padding:0 14px 12px;' : 'margin-top:6px;'}">${rec.map(d => {
             const c = state.adhoc.cnt[d.id], open = act && act.id === d.id;
             return `<div style="padding:8px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white; font-size:0.84rem;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
