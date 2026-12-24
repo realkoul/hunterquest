@@ -303,6 +303,7 @@ function refreshTimeBasedUI() {
 
 // 보스 선택 드롭다운 채우기
 function populateBossSelector() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('boss-selector');
     if (!selector) return;
     
@@ -567,6 +568,8 @@ function normalizeStatus(data) {
 //   status: 'present' (보스 시간 10분 전 ~ 보스 시작 시간) | null
 //   message: 사용자 안내 문구
 // 보스별 출석 가능 시간: 시작 몇 분 전부터(attendBefore, 기본 10) ~ 시작 몇 분 뒤까지(attendAfter, 기본 0). 설정이 없으면 예전과 같음.
+// 정규 스케줄만 (관리자 싸움 참여는 schedules 에 잠깐 끼어들기 때문에, 주간 목록·서버 배정·보스 설정 같은 화면에서는 뺌)
+function regSchedules() { return schedules.filter(s => !s.adhoc); }
 function bossWindow(boss) {
     const b = boss ? Number(boss.attendBefore) : NaN, f = boss ? Number(boss.attendAfter) : NaN;
     return { before: (isFinite(b) && b >= 0) ? Math.floor(b) : 10, after: (isFinite(f) && f >= 0) ? Math.floor(f) : 0 };
@@ -1461,6 +1464,7 @@ function updateAttendance(userId, requestedStatus, targetServer) {
 
 // 스케줄 렌더링
 function renderSchedules() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('weekly-schedules-calendar');
     if (!container) return; // 주간출석현황 탭이 아니면 종료
     
@@ -1638,6 +1642,7 @@ function renderSchedules() {
 
 // 관리페이지용 스케줄 리스트 렌더링
 function renderSchedulesList() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('schedules-list');
     if (!container) return;
     
@@ -1945,6 +1950,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 싸움 참여 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -1970,6 +1976,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 싸움 참여 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -3489,6 +3496,7 @@ function saveRelics() {
 
 // 관리페이지 보스 선택 드롭다운 채우기
 function populateAdminBossSelector() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('admin-boss-selector');
     if (!selector) return;
     
@@ -4786,6 +4794,7 @@ function loadWeekAssignment() {
 // [{floor:'1', team:'정훈'}, {floor:'6', team:'고은'}] 형태. 인식 불가하면 null.
 // 판도라/지원은 아직 이 형식의 이미지가 캘리브레이션되어 있지 않아 null 반환.
 function getOmanTeamForSchedule(schedule, serverKey) {
+    if (schedule && schedule.adhoc) return null;           // 관리자 싸움 참여는 담당 팀 개념이 없음
     // 서버별로 각자 올린 이미지에서 인식한 결과를 사용 (진기르/판도라/지원 다 지원)
     const serverCache = omanTeamAssignmentCache[serverKey];
     if (!serverCache) return null; // 이 서버는 아직 인식 데이터가 없음(이미지 미업로드 등)
@@ -5632,6 +5641,7 @@ function previewScheduleImage(input) {
 
 // AI 분석 실행
 async function analyzeScheduleImage() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!scheduleImgBase64) return;
 
     // 관리자 확인
@@ -5911,6 +5921,7 @@ const DAY_NAMES = ['일','월','화','수','목','금','토'];
 
 // 서버 선택
 function selectAssignServer(serverKey) {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     currentAssignServer = serverKey;
     assignSelected = new Set();
 
@@ -5970,6 +5981,7 @@ function selectAssignServer(serverKey) {
 
 // 달력 렌더링
 function renderAssignCalendar() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const color = SERVER_COLORS[currentAssignServer] || '#3498db';
     const dow = [0,1,2,3,4,5,6]; // 일~토
     const dayLabels = ['일','월','화','수','목','금','토'];
@@ -6120,6 +6132,7 @@ function toggleAssignSub(scheduleId, side) {
 
 // 전체 선택/해제
 function selectAllAssign(selectAll) {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (selectAll) {
         schedules.forEach(s => {
             const slash = s.name.includes('/');
@@ -6150,6 +6163,7 @@ function updateAssignCount() {
 
 // Firebase에 저장
 async function applyServerAssignment() {
+    const schedules = regSchedules();                     // 싸움 참여(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!currentAssignServer) return;
     if (!isAdmin) {
         const pw = prompt('관리자 비밀번호를 입력하세요:');
