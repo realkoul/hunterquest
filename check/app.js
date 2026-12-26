@@ -1388,8 +1388,12 @@ function renderAttendanceTable() {
         } else {
             // 서버 무관 출석 허용
             const isMarked = status === 'present' || status === 'late';
+            // 관리자 전용: 잘못 눌렀거나 사정이 생겨 참여 못 한 사람의 출석을 취소 (출석한 사람에게만 보임)
+            const cancelBtn = (isAdmin && isMarked)
+                ? `<button class="attendance-btn btn-x" style="padding:6px 10px; font-size:0.78rem;" title="관리자 전용" onclick="adminCancelAttendance(${u.id})">↩ 출석 취소</button>`
+                : '';
             actionButtonsHtml = `
-                <button class="attendance-btn btn-o ${isMarked?'active':''}" onclick="updateAttendance(${u.id}, 'present', '${u.server}')">⭕ 출석</button>
+                <button class="attendance-btn btn-o ${isMarked?'active':''}" onclick="updateAttendance(${u.id}, 'present', '${u.server}')">⭕ 출석</button>${cancelBtn}
             `;
         }
         
@@ -1461,6 +1465,29 @@ function updateAttendance(userId, requestedStatus, targetServer) {
         }
     });
 };
+
+// 관리자 전용: 출석 취소 (잘못 눌렀거나, 출석한 뒤 사정이 생겨 참여 못 할 때)
+//  · 그 보스의 출석 기록(attendees)과 그때 남긴 서버 기록(servers)을 지움 → 통계에서는 "체크 안 한 것(불참)"으로 계산
+//  · 지금 표에 보이는 보스 기준 (현재 보스, 또는 관리자가 고른 과거 날짜의 보스)
+function adminCancelAttendance(userId) {
+    if (!isAdmin) return;
+    if (!currentScheduleId) { alert('취소할 보스가 선택되어 있지 않습니다.'); return; }
+    const u = users.find(x => String(x.id) === String(userId));
+    const boss = schedules.find(x => x.id === currentScheduleId);
+    const dateForKey = currentScheduleDate || formatLocalDate(new Date());
+    const key = `${dateForKey}_${currentScheduleId}`;
+    const label = boss ? `${boss.name} ${boss.time}` : currentScheduleId;
+    if (!confirm(`${u ? u.name : userId} 님의 출석을 취소할까요?\n\n보스: ${label} (${dateForKey})\n\n취소하면 이 보스는 출석하지 않은 것(불참)으로 계산됩니다.`)) return;
+    const up = {};
+    up[`boss_attendance/${key}/attendees/${userId}`] = null;
+    up[`boss_attendance/${key}/servers/${Number(userId)}`] = null;
+    return db.ref().update(up).then(() => {
+        if (todayAttendance && todayAttendance.attendees) delete todayAttendance.attendees[userId];
+        renderAttendanceTable();
+        if (typeof renderTodaySchedules === 'function') renderTodaySchedules();
+        if (typeof updateMyNameDisplay === 'function') updateMyNameDisplay();
+    }).catch(e => { alert('출석 취소에 실패했습니다: ' + (e && e.message ? e.message : e)); });
+}
 
 // 스케줄 렌더링
 function renderSchedules() {
