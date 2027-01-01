@@ -158,7 +158,7 @@ function buildRoot() {
                 <h2 style="font-size:1.05rem; margin:0;">📊 정산</h2>
                 <div id="settle-calc-actions" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             </div>
-            <p style="font-size:0.8rem; color:#7f8c8d; margin:0 0 8px; line-height:1.55;">판매가 끝난 아이템의 낙찰액은 <b>분배 누적금</b>으로 쌓입니다. <b>[분배 정산]</b>을 누르면 그때의 출석률로 순위별 금액을 계산해 보여주고, <b>[분배 완료]</b>를 누르면 그 달의 개인별 금액으로 확정되어 누적금이 0이 됩니다. (균등 · 지원조 비율 · 서버별 비율 방식도 고를 수 있어요)</p>
+            <p style="font-size:0.8rem; color:#7f8c8d; margin:0 0 8px; line-height:1.55;">판매가 끝난 아이템의 낙찰액은 <b>분배 누적금</b>으로 쌓입니다. <b>[이번 아이템 판매 금액 정산 진행]</b>을 누르면 그때의 출석률로 순위별 금액을 계산해 보여주고, <b>[분배 완료]</b>를 누르면 그 달의 개인별 금액으로 확정되어 누적금이 0이 됩니다. (균등 · 지원조 비율 · 서버별 비율 방식도 고를 수 있어요)</p>
             <div id="settle-accum"></div>
             <div id="settle-calc-area"></div>
             <div id="settle-history-area"></div>
@@ -248,6 +248,7 @@ function ensureStorage() {
         snap.forEach(ch => { const v = ch.val(); if (v && typeof v === 'object') arr.push(Object.assign({}, v, { id: v.id != null ? v.id : ch.key })); });
         state.storage = arr;
         state.storageLoaded = true;
+        renderPastCard();                                  // 판매일은 보관함에서 읽으므로 보관함이 바뀌면 같이 갱신
         renderStorage(); renderDrops(); renderCalcActions();
     });
 }
@@ -1879,7 +1880,7 @@ async function unsell(k) {
     const it = stById(k);
     if (!it || !it.sold) return;
     if (!(await requireManage())) return;
-    if (it.settledId) { alert('이미 정산된 아이템입니다. 정산 내역에서 정산을 취소한 뒤에 가능합니다.'); return; }
+    if (it.settledId) { alert('이미 정산된 아이템입니다. [지난 정산 내역]에서 정산을 취소한 뒤에 가능합니다.'); return; }
     if (!confirm(`"${it.itemName}" 판매를 취소할까요? (낙찰 정보가 지워집니다)`)) return;
     try {
         await db.ref('boss_storage/' + it.id).update({ sold: false, bidPrice: 0, buyer: '', buyerId: null, soldAt: null });
@@ -3679,8 +3680,8 @@ function renderCalcActions() {
     const box = $('settle-calc-actions');
     if (!box) return;
     const its = unsettledItems(), n = its.length, total = its.reduce((t, i) => t + (Number(i.bidPrice) || 0), 0);
-    box.innerHTML = (canManage() ? actBtn('📊 분배 정산' + (n ? ' (' + n + ')' : ''), 'Settle.openDist()', '#27ae60') : '')
-                  + actBtn('📋 정산 내역', 'Settle.showHistory()', '#3498db');
+    box.innerHTML = (canManage() ? actBtn('📊 이번 아이템 판매 금액 정산 진행' + (n ? ' (' + n + ')' : ''), 'Settle.openDist()', '#27ae60') : '')
+                  + actBtn('📋 지난 정산 내역', 'Settle.showHistory()', '#3498db');
     const acc = $('settle-accum');                                                  // 분배 누적금: 판매는 끝났지만 아직 정산하지 않은 낙찰액의 합 (정산완료하면 0)
     if (acc) acc.innerHTML = canManage()
         ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? sinceText(settleHistory()) + '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` + accumListHtml(its) : '';
@@ -3971,7 +3972,7 @@ const DIST_LAB = 'font-size:0.85rem; font-weight:bold; color:#555; display:block
 function distFormHtml(pfx) {                                   // 분배 기준 폼: pfx = 입력칸 ID 머리말 (창: 'settle-dist', 관리 탭 카드: 'pd')
     const d = state.dist, sm = 'width:100%; margin:0; padding:7px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.9rem; box-sizing:border-box; text-align:right;';
     return `
-        <p style="font-size:0.8rem; color:#7f8c8d; margin:0; line-height:1.55;">[분배 정산]에서 <b>출석률에 따라 분배 누적금을 나누는 방식</b>입니다. 출석률이 <b>기준 이상</b>인 사람을 출석률 순으로 줄 세워 <b>3개 그룹</b>으로 나누고, <b>그룹마다 정한 비율</b>로 나눕니다. 각 그룹의 몫은 그 그룹에 든 사람끼리 균등합니다.<br>기준을 넘은 사람이 <b>그룹 인원의 합계(기본 30명) 이상</b>이면 <b>상위 30명(동점 포함)까지</b> 정해 둔 인원대로(1그룹 10명·2그룹 10명·3그룹 10명) 지급하고, <b>20명 이상 30명 미만이면 상위 20명까지</b>(예: 24·25명이면 20등까지) 지급하고 그 20명을 3등분합니다(7/7/6). <b>20명 미만이면 전원</b>에게 지급하고 그 인원을 3등분합니다(남는 인원은 1그룹부터 한 명씩, 예: 19명이면 7/6/6).<br><b>출석률이 같은 사람은 같은 등수</b>이고, 같이 차지한 자리의 금액을 합쳐서 똑같이 나눕니다. 그룹 경계에 걸린 동점은 걸친 자리들의 평균 금액을 받습니다.</p>
+        <p style="font-size:0.8rem; color:#7f8c8d; margin:0; line-height:1.55;">[이번 아이템 판매 금액 정산 진행]에서 <b>출석률에 따라 분배 누적금을 나누는 방식</b>입니다. 출석률이 <b>기준 이상</b>인 사람을 출석률 순으로 줄 세워 <b>3개 그룹</b>으로 나누고, <b>그룹마다 정한 비율</b>로 나눕니다. 각 그룹의 몫은 그 그룹에 든 사람끼리 균등합니다.<br>기준을 넘은 사람이 <b>그룹 인원의 합계(기본 30명) 이상</b>이면 <b>상위 30명(동점 포함)까지</b> 정해 둔 인원대로(1그룹 10명·2그룹 10명·3그룹 10명) 지급하고, <b>20명 이상 30명 미만이면 상위 20명까지</b>(예: 24·25명이면 20등까지) 지급하고 그 20명을 3등분합니다(7/7/6). <b>20명 미만이면 전원</b>에게 지급하고 그 인원을 3등분합니다(남는 인원은 1그룹부터 한 명씩, 예: 19명이면 7/6/6).<br><b>출석률이 같은 사람은 같은 등수</b>이고, 같이 차지한 자리의 금액을 합쳐서 똑같이 나눕니다. 그룹 경계에 걸린 동점은 걸친 자리들의 평균 금액을 받습니다.</p>
         <label style="${DIST_LAB}">출석률 기준 (% 이상)</label>
         <input type="number" id="${pfx}-min" min="0" max="100" step="1" value="${d.minRate}" oninput="Settle.distDemo('${pfx}')" style="${inputStyle}">
         <label style="${DIST_LAB}">그룹별 인원과 분배 비율</label>
@@ -4060,7 +4061,7 @@ function renderDistCard(force) {
             ${actBtn('기본값', "Settle.resetDistSettings('pd')", '#7f8c8d').replace('padding:6px 11px', 'padding:11px')}
         </div>
         <div id="pd-msg" style="margin-top:8px; font-size:0.8rem; color:#27ae60; min-height:1.1em;"></div>
-        <div style="margin-top:2px; font-size:0.74rem; color:#95a5a6; line-height:1.5;">여기서 바꾼 값은 아이템/정산 탭의 [분배 정산]에 바로 적용됩니다. (정산 화면의 [⚙️ 분배 기준]에서도 같은 설정을 바꿀 수 있어요)</div></div>`;
+        <div style="margin-top:2px; font-size:0.74rem; color:#95a5a6; line-height:1.5;">여기서 바꾼 값은 아이템/정산 탭의 [이번 아이템 판매 금액 정산 진행]에 바로 적용됩니다. (정산 화면의 [⚙️ 분배 기준]에서도 같은 설정을 바꿀 수 있어요)</div></div>`;
     distDemo('pd');
 }
 function initDistAdmin() {                                     // "출석률 설정" 카드 바로 아래에 만듦
@@ -4430,12 +4431,12 @@ function myPayMatches() {                                      // 정산 기록 
     return out.sort((a, b) => String(b.r.createdAt || '').localeCompare(String(a.r.createdAt || '')));
 }
 // ============================================================
-// 📜 지난 정산 내역 (혈원용) — 주차를 고르면: 언제 정산했고 · 어떤 아이템이 얼마에 팔렸고 · 누가 분배 받았는지
+// 📜 지난 정산 내역 (혈원용) — 정산을 고르면(정산 한 번 = 목록 한 줄): 언제 정산했고 · 어떤 아이템이 얼마에 팔렸고 · 누가 분배 받았는지
 //   낙찰자와 다른 사람이 받은 금액은 화면에 만들지 않음 (내 금액은 [내 분배금]에서)
 // ============================================================
-let pastCardOpen = false, pastWeek = '';
+let pastCardOpen = false, pastSel = '';
 function pastCardToggle(on) { pastCardOpen = !!on; }
-function pastPick(v) { pastWeek = v; renderPastCard(); }
+function pastPick(v) { pastSel = v; renderPastCard(); }
 function renderPastCard() {
     const card = $('settle-past-card');
     if (!card) return;
@@ -4447,15 +4448,21 @@ function renderPastCard() {
     if (state.mypay.err) { msg('정산 내역을 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요.', '#c0392b'); return; }
     const list = state.mypay.list.filter(r => r.createdAt).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!list.length) { msg('아직 정산한 내역이 없어요.'); return; }
-    const g = groupList(list, r => wedOf(r.createdAt)), weeks = Object.keys(g).sort().reverse();
-    if (!weeks.includes(pastWeek)) pastWeek = weeks[0];
+    if (!list.some(r => sid(r.id) === pastSel)) pastSel = sid(list[0].id);
+    const sel = list.find(r => sid(r.id) === pastSel);
+    const soldOf = (r) => {                                        // 그때 정산한 아이템이 실제로 팔린 날짜 범위 (보관함의 판매일)
+        const a = Object.values(r.items || {}).map(i => i && stById(i.id)).filter(i => i && dayObj(i.soldAt)).map(i => i.soldAt).sort(), sh = (v) => dayLab(v).replace(/\(.\)$/, '');
+        return !a.length ? '' : '판매 ' + (sh(a[0]) === sh(a[a.length - 1]) ? sh(a[0]) : sh(a[0]) + ' ~ ' + sh(a[a.length - 1]));
+    };
+    const yr = (r) => Date.now() - dayObj(r.createdAt) > 150 * 86400000 ? dayObj(r.createdAt).getFullYear() + '. ' : '';      // 오래된 것만 연도 표시
+    const optText = (r) => [yr(r) + dayLab(r.createdAt) + ' 정산', r.month ? Number(String(r.month).slice(5, 7)) + '월 분배' : '', soldOf(r)].filter(Boolean).join(' · ');
     const mine = myUsers(), ids = new Set(mine.map(u => Number(u.id))), names = new Set(mine.map(u => u.name));
     const isMe = (x) => (x.userId !== undefined && x.userId !== null) ? ids.has(Number(x.userId)) : names.has(x.name);
     const one = (r) => {
         const its = Object.values(r.items || {}).filter(Boolean).sort((a, b) => (Number(b.bidPrice) || 0) - (Number(a.bidPrice) || 0)), rc = recipientsOf(r).filter(x => Number(x.amount) > 0);
         return `<div class="past-one">
             <div class="past-h"><span><b>📊 ${dayLab(r.createdAt)} 정산</b>${r.month ? ` <span style="color:#e67e22; font-size:0.78rem;">${esc(monthLabel(r.month))} 분배</span>` : ''}</span><b style="color:#16a085;">총 ${fmt(r.totalAmount)} ${UNIT}</b></div>
-            <div class="past-t">🏷️ 팔린 아이템 ${its.length}개</div>
+            <div class="past-t">🏷️ 팔린 아이템 ${its.length}개${soldOf(r) ? ' <span style="font-weight:normal;">· ' + soldOf(r) + '</span>' : ''}</div>
             <div class="past-items">${its.map(i => `<div><span>${esc(i.itemName)}${i.bossVariant ? ' <span class="sub">(' + esc(i.bossVariant) + ')</span>' : ''}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}</div>
             <div class="past-t">👥 분배 받은 사람 ${rc.length}명</div>
             <div class="past-names">${rc.map(x => `<span${isMe(x) ? ' class="me"' : ''}>${isMe(x) ? '⭐ ' : ''}${esc(x.name)}</span>`).join('')}</div>
@@ -4463,10 +4470,9 @@ function renderPastCard() {
     };
     card.innerHTML = `<details${pastCardOpen ? ' open' : ''} ontoggle="Settle.pastCardToggle(this.open)">
         <summary style="cursor:pointer;"><span style="font-size:1.05rem; font-weight:bold; color:#2c3e50;">📜 지난 정산 내역</span> <span style="font-size:0.78rem; color:#7f8c8d;">최근 ${dayLab(list[0].createdAt)} · ${fmt(list[0].totalAmount)} ${UNIT}</span></summary>
-        <div style="display:flex; align-items:center; gap:8px; margin:12px 0 8px;"><label for="settle-past-week" style="flex:none; margin:0; font-size:0.84rem; font-weight:bold; color:#555;">주차</label>
-            <select id="settle-past-week" onchange="Settle.pastPick(this.value)" style="flex:1; min-width:0; margin:0; padding:9px 10px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.88rem; font-weight:bold;">${weeks.map(k => `<option value="${k}"${k === pastWeek ? ' selected' : ''}>${esc(wedLab(k))}${g[k].length > 1 ? ' · 정산 ' + g[k].length + '번' : ''}</option>`).join('')}</select></div>
-        ${g[pastWeek].map(one).join('')}
-        <div style="font-size:0.74rem; color:#95a5a6; line-height:1.5;">정산한 주차만 나와요. 내가 받은 금액은 [💰 내 분배금]에서 볼 수 있어요.</div></details>`;
+        <div style="display:flex; align-items:center; gap:8px; margin:12px 0 8px;"><select id="settle-past-sel" aria-label="볼 정산 고르기" onchange="Settle.pastPick(this.value)" style="flex:1; min-width:0; margin:0; padding:9px 4px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.8rem; letter-spacing:-0.02em; font-weight:bold;">${list.map(r => `<option value="${esc(sid(r.id))}"${r === sel ? ' selected' : ''}>${esc(optText(r))}</option>`).join('')}</select></div>
+        ${one(sel)}
+        <div style="font-size:0.74rem; color:#95a5a6; line-height:1.5;">내가 받은 금액은 [💰 내 분배금]에서 볼 수 있어요.</div></details>`;
 }
 function renderMyPay() {
     renderPastCard();
@@ -4516,7 +4522,7 @@ function renderHistory() {
     const area = $('settle-history-area');
     if (!area) return;
     const mg = canManage();
-    const head = `<div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0 8px;"><b style="font-size:0.9rem;">📋 정산 내역 (최근 ${state.settlements.length}건)</b>${actBtn('닫기', 'Settle.hideHistory()', '#95a5a6')}</div>`;
+    const head = `<div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0 8px;"><b style="font-size:0.9rem;">📋 지난 정산 내역 (최근 ${state.settlements.length}건)</b>${actBtn('닫기', 'Settle.hideHistory()', '#95a5a6')}</div>`;
     if (!state.settlements.length) { area.innerHTML = head + '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0; font-size:0.88rem;">저장된 정산 내역이 없습니다.</p>'; return; }
     const cardOf = (r) => {
         const rid = sid(r.id);
