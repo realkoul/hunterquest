@@ -4464,8 +4464,8 @@ const rb = {
     openAll: { weeks: {}, at: 0, busy: false, err: '' },                                // 운영진: 모든 주의 미지급 · 확인 대기          // 사용자 탭: 최근 3주 데이터
     weekRef: null, priceBound: false, imgCache: {}, open: new Set()
 };
-const RB_MAX_PER_KIND = 2;                                   // 복구 사진 2장 · 축복 사진 2장까지
-const RB_KIND = { recovery: '복구', blessing: '축복' };
+const RB_MAX_SHOTS = 10;                                     // 사진은 종류 구분 없이 합쳐서 최대 10장 (캐릭터가 여러 개여도 OK)
+const RB_KIND = { recovery: '복구', blessing: '축복', inquiry: '문의 답변(복구+축복)' };   // inquiry = 고객센터 문의 답변 캡처 한 장에 복구·축복 횟수가 같이 적힌 경우
 
 // 날짜 도우미 (app.js 에 의존하지 않도록 자체 구현)
 // 게임의 주간 호칭 랭킹은 매주 수요일 05시에 초기화됨 → 한 주 = 수요일 05:00 ~ 다음 수요일 05:00 (키는 시작하는 수요일 날짜)
@@ -4650,8 +4650,8 @@ function rbBuildUser() {
         <div style="margin-bottom:12px;"><label style="${lab}">신청자</label><select id="rb-user" onchange="Settle.rbSubmitState()" style="${inputStyle}"></select></div>
         <div id="rbu-state" style="display:none; margin:-4px 0 12px; padding:9px 12px; border-radius:8px; font-size:0.84rem; line-height:1.5;"></div>
         <div style="margin-bottom:10px;">
-            <label style="${lab}">호칭 화면 사진 <span style="font-weight:normal; color:#7f8c8d;">(복구 2장 · 축복 2장까지)</span></label>
-            <p style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.5;">"두려움없이"는 복구, "축복의기사"는 축복 화면입니다. 읽은 값이 틀리면 직접 고치세요. 다른 사람 사진이면 내 횟수로 바꿔 입력하세요.</p>
+            <label style="${lab}">호칭 화면 사진 <span style="font-weight:normal; color:#7f8c8d;">(최대 10장 · 복구만/축복만 올려도 됩니다)</span></label>
+            <p style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.5;">"두려움없이"는 복구, "축복의기사"는 축복 화면입니다. 캐릭터가 여러 개면 캐릭터마다 올리세요(합산됩니다). 게임 화면을 못 찍어 고객센터에 문의한 경우, <b>문의 답변 캡처 한 장</b>(복구·축복이 같이 적힌 것)도 올릴 수 있어요. 읽은 값이 틀리면 직접 고치세요.</p>
             <label for="rb-files" style="display:inline-block; padding:9px 16px; border:2px solid #3498db; border-radius:8px; color:#3498db; font-weight:bold; cursor:pointer; font-size:0.9rem;">🖼️ 사진 선택</label>
             <input type="file" id="rb-files" accept="image/*" multiple style="display:none;" onchange="Settle.rbHandleFiles(this)">
             <div id="rb-shots" style="margin-top:10px;"></div>
@@ -4861,8 +4861,18 @@ function rbPopulateUsers() {
 // 종류: "두려움없이 / 사망 패널티 복구 횟수" → 복구, "축복의기사 / 신녀의 축복 사용 횟수" → 축복 (옵션 문구의 "축복 소모량"과 헷갈리지 않게 고유 문구만 사용)
 // 점수: "점수/도달률" 바로 뒤, 또는 "내순위 N위" 바로 뒤의 "숫자+점" ("점"은 %로 읽히기도 함, +15% 같은 옵션 수치는 제외)
 // 못 읽으면 틀린 값을 내지 않고 비워 둠 → 직접 입력
+// 고객센터 문의 답변 캡처: "사망 패널티 복구 : 33회 / 신녀의 축복 사용 : 25회" — 한 장에 두 횟수가 같이 있음
+function rbParseInquiry(flat) {
+    const num = (re) => { const m = re.exec(flat); return m ? Number(m[1]) : null; };
+    const rec = num(/사망패널티복구[:：;.,]?(\d{1,4})[회호]/);
+    const bless = num(/신녀의?축복사용[:：;.,]?(\d{1,4})[회호]/);
+    if (rec === null && bless === null) return null;
+    return { kind: 'inquiry', value: rec, value2: bless, conf: (rec !== null && bless !== null) ? 'high' : 'mid' };
+}
 function rbParseShot(raw) {
     const flat = String(raw || '').replace(/\s+/g, '');
+    const inq = rbParseInquiry(flat);
+    if (inq) return inq;                                       // 문의 답변은 "사망 패널티"·"신녀의 축복" 문구가 들어 있어 호칭 화면보다 먼저 확인
     let kind = '';
     if (/두려움|사망패널티|복구횟수/.test(flat)) kind = 'recovery';
     else if (/축복의기사|신녀의축복|축복사용횟수/.test(flat)) kind = 'blessing';
@@ -4883,6 +4893,12 @@ function rbParseShot(raw) {
     return { kind: kind, value: value, conf: conf };
 }
 function rbMergeReads(a, b) {                       // a: 1차(대비 보정), b: 2차(원본)
+    if (a.kind === 'inquiry' || b.kind === 'inquiry') {
+        const v1 = a.value !== null && a.value !== undefined ? a.value : (b.value !== undefined ? b.value : null);
+        const v2 = a.value2 !== null && a.value2 !== undefined ? a.value2 : (b.value2 !== undefined ? b.value2 : null);
+        const agree = a.kind === 'inquiry' && b.kind === 'inquiry' && a.value === b.value && a.value2 === b.value2;
+        return { kind: 'inquiry', value: v1, value2: v2, conf: (v1 !== null && v2 !== null && (agree || a.conf === 'high')) ? 'high' : 'mid' };
+    }
     const kind = a.kind || b.kind;
     if (a.value !== null && b.value !== null) return { kind: kind, value: a.value, conf: a.value === b.value ? 'high' : 'low' };
     if (a.value !== null) return { kind: kind, value: a.value, conf: a.conf };
@@ -4931,13 +4947,16 @@ async function rbReadCanvas(src) {
 const rbCountKind = (kind, except) => rb.shots.filter(x => x.kind === kind && x !== except).length;
 function rbTotals() {
     const t = { recovery: 0, blessing: 0 };
-    rb.shots.forEach(x => { if (t[x.kind] !== undefined) t[x.kind] += Number(x.cnt) || 0; });
+    rb.shots.forEach(x => {
+        if (x.kind === 'inquiry') { t.recovery += Number(x.cnt) || 0; t.blessing += Number(x.cnt2) || 0; }     // 문의 답변 한 장 = 복구 + 축복
+        else if (t[x.kind] !== undefined) t[x.kind] += Number(x.cnt) || 0;
+    });
     return t;
 }
-function rbDefaultKind() {
-    if (rbCountKind('recovery') < RB_MAX_PER_KIND) return 'recovery';
-    if (rbCountKind('blessing') < RB_MAX_PER_KIND) return 'blessing';
-    return '';
+function rbDefaultKind() {                                      // 사진을 읽으면 종류가 자동으로 바뀌므로 여기서는 임시값
+    if (rbCountKind('recovery') === 0) return 'recovery';
+    if (rbCountKind('blessing') === 0) return 'blessing';
+    return 'recovery';
 }
 
 // 파일 → {원본 캔버스(글자 읽기용), 압축한 사진(저장용)}. 저장용은 증빙 확인만 되면 되므로 작게 (사진 한 장 약 50~100KB)
@@ -4975,13 +4994,13 @@ async function rbHandleFiles(input) {
     const files = Array.from(input.files || []);
     input.value = '';
     if (!files.length) return;
-    const room = RB_MAX_PER_KIND * 2 - rb.shots.length;
-    if (room <= 0) { alert('사진은 복구 2장 · 축복 2장, 최대 4장까지 올릴 수 있습니다.'); return; }
-    if (files.length > room) alert('최대 4장까지라서 앞의 ' + room + '장만 사용합니다.');
+    const room = RB_MAX_SHOTS - rb.shots.length;
+    if (room <= 0) { alert('사진은 최대 ' + RB_MAX_SHOTS + '장까지 올릴 수 있습니다.'); return; }
+    if (files.length > room) alert('최대 ' + RB_MAX_SHOTS + '장까지라서 앞의 ' + room + '장만 사용합니다.');
     for (const f of files.slice(0, room)) {
         const prep = await rbPrepare(f);
         if (!prep) { alert('이미지를 읽을 수 없습니다: ' + (f.name || '')); continue; }
-        const shot = { id: ++rb.shotSeq, data: prep.data, kind: rbDefaultKind(), detKind: '', cnt: '', auto: null, conf: '', status: 'reading', manual: false, kindManual: false, _canvas: prep.canvas };
+        const shot = { id: ++rb.shotSeq, data: prep.data, kind: rbDefaultKind(), detKind: '', cnt: '', cnt2: '', auto: null, auto2: null, conf: '', status: 'reading', manual: false, kindManual: false, _canvas: prep.canvas };
         rb.shots.push(shot);
         rbRenderShots();
         rb.ocrQ = rb.ocrQ.then(() => rbOcrShot(shot)).catch(() => {});
@@ -4997,8 +5016,10 @@ async function rbOcrShot(shot) {
         shot.detKind = res.kind || '';
         shot.auto = res.value;
         shot.conf = res.conf;
-        if (res.kind && !shot.kindManual && res.kind !== shot.kind && rbCountKind(res.kind, shot) < RB_MAX_PER_KIND) shot.kind = res.kind;
+        if (res.kind && !shot.kindManual && res.kind !== shot.kind) shot.kind = res.kind;
         if (res.value !== null && !shot.manual) shot.cnt = res.value;        // 사용자가 직접 입력했다면 덮어쓰지 않음
+        shot.auto2 = (res.value2 === undefined) ? null : res.value2;
+        if (res.kind === 'inquiry' && res.value2 !== null && res.value2 !== undefined && !shot.manual2) shot.cnt2 = res.value2;
     } catch (e) {
         shot.status = 'fail';
     } finally {
@@ -5011,13 +5032,22 @@ function rbShotNote(x) {
     if (x.status === 'reading') return '🔍 사진을 읽는 중... (직접 입력해도 됩니다)';
     const parts = [];
     const edited = x.auto !== null && Number(x.cnt) !== x.auto;
+    if (x.kind === 'inquiry') {                                      // 문의 답변 캡처 — 복구·축복 두 값
+        if (x.status === 'fail') return '⚠️ 자동 인식을 사용할 수 없습니다 — 복구·축복 횟수를 직접 입력하세요 (없으면 0)';
+        const e1 = x.auto !== null && Number(x.cnt) !== x.auto, e2 = x.auto2 !== null && Number(x.cnt2) !== x.auto2;
+        if (x.auto === null && x.auto2 === null) parts.push('❌ 횟수를 읽지 못했습니다 — 직접 입력하세요 (없으면 0)');
+        else if (e1 || e2) parts.push('✏️ 직접 수정함 (자동 인식: 복구 ' + (x.auto === null ? '-' : x.auto) + ' · 축복 ' + (x.auto2 === null ? '-' : x.auto2) + ')');
+        else if (x.conf === 'high') parts.push('✅ 자동 인식 (복구 ' + x.auto + ' · 축복 ' + x.auto2 + ')');
+        else parts.push('⚠️ 한쪽만 읽었습니다 (복구 ' + (x.auto === null ? '?' : x.auto) + ' · 축복 ' + (x.auto2 === null ? '?' : x.auto2) + ') — 사진과 맞는지 확인하세요');
+        return parts.join(' · ');
+    }
     if (x.status === 'fail') parts.push('⚠️ 자동 인식을 사용할 수 없습니다 — 횟수를 직접 입력하세요');
     else if (x.auto === null) parts.push('❌ 점수를 읽지 못했습니다 — 횟수를 직접 입력하세요');
     else if (edited) parts.push('✏️ 직접 수정함 (자동 인식: ' + x.auto + ')');
     else if (x.conf === 'high') parts.push('✅ 자동 인식 (' + x.auto + '점)');
     else parts.push('⚠️ ' + x.auto + '점으로 읽었습니다 — 사진과 맞는지 확인하세요');
     if (x.detKind && x.detKind !== x.kind) parts.push('⚠️ 사진은 ' + RB_KIND[x.detKind] + ' 화면으로 보입니다');
-    if (!x.kind) parts.push('⚠️ 종류를 선택하세요 (복구·축복 각 2장까지)');
+    if (!x.kind) parts.push('⚠️ 종류를 선택하세요');
     return parts.join(' · ');
 }
 
@@ -5033,9 +5063,14 @@ function rbRenderShots() {
                         <option value=""${x.kind === '' ? ' selected' : ''}>종류</option>
                         <option value="recovery"${x.kind === 'recovery' ? ' selected' : ''}>복구</option>
                         <option value="blessing"${x.kind === 'blessing' ? ' selected' : ''}>축복</option>
+                        <option value="inquiry"${x.kind === 'inquiry' ? ' selected' : ''}>문의 답변(복구+축복)</option>
                     </select>
-                    <input type="number" id="rb-shot-cnt-${x.id}" min="0" step="1" value="${esc(x.cnt)}" oninput="Settle.rbShotCount(${x.id}, this.value)" placeholder="횟수" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
+                    ${x.kind === 'inquiry' ? `<span style="font-size:0.85rem; color:#555;">복구</span>` : ''}
+                    <input type="number" id="rb-shot-cnt-${x.id}" min="0" step="1" value="${esc(x.cnt)}" oninput="Settle.rbShotCount(${x.id}, this.value)" placeholder="${x.kind === 'inquiry' ? '복구' : '횟수'}" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
                     <span style="font-size:0.85rem; color:#555;">회</span>
+                    ${x.kind === 'inquiry' ? `<span style="font-size:0.85rem; color:#555;">· 축복</span>
+                    <input type="number" id="rb-shot-cnt2-${x.id}" min="0" step="1" value="${esc(x.cnt2)}" oninput="Settle.rbShotCount2(${x.id}, this.value)" placeholder="축복" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
+                    <span style="font-size:0.85rem; color:#555;">회</span>` : ''}
                 </div>
                 <div id="rb-shot-note-${x.id}" style="font-size:0.74rem; color:#7f8c8d; margin-top:4px; line-height:1.4;">${esc(rbShotNote(x))}</div>
             </div>
@@ -5059,10 +5094,18 @@ function rbShotCount(id, v) {
     if (note) note.textContent = rbShotNote(x);
     rbRenderTotals();
 }
+function rbShotCount2(id, v) {                                   // 문의 답변 캡처의 축복 횟수
+    const x = rbShotFind(id);
+    if (!x) return;
+    x.cnt2 = (v === '' || v === null) ? '' : Math.max(0, parseInt(v) || 0);
+    x.manual2 = true;
+    const note = $('rb-shot-note-' + x.id);
+    if (note) note.textContent = rbShotNote(x);
+    rbRenderTotals();
+}
 function rbShotKind(id, v) {
     const x = rbShotFind(id);
     if (!x) return;
-    if (v && rbCountKind(v, x) >= RB_MAX_PER_KIND) { alert(RB_KIND[v] + ' 사진은 ' + RB_MAX_PER_KIND + '장까지 올릴 수 있습니다.'); rbRenderShots(); return; }
     x.kind = v;
     x.kindManual = true;
     rbRenderShots();
@@ -5133,18 +5176,32 @@ async function rbSubmit() {
     if (rb.shots.some(x => x.status === 'reading' && !x.manual)) { alert('사진을 읽는 중입니다. 잠시 뒤에 다시 눌러주세요. (횟수를 직접 입력해도 됩니다)'); return; }
     for (let i = 0; i < rb.shots.length; i++) {
         const x = rb.shots[i];
-        if (!x.kind) { alert((i + 1) + '번째 사진의 종류(복구/축복)를 선택하세요.'); return; }
-        if (x.cnt === '' || isNaN(Number(x.cnt)) || Number(x.cnt) < 0) { alert((i + 1) + '번째 사진의 횟수를 입력하세요.'); return; }
+        if (!x.kind) { alert((i + 1) + '번째 사진의 종류(복구/축복/문의 답변)를 선택하세요.'); return; }
+        if (x.kind === 'inquiry') {                                                 // 문의 답변: 복구·축복 중 적힌 것만 있어도 됨 (비워 두면 0회)
+            const a = x.cnt === '' ? 0 : Number(x.cnt), b = x.cnt2 === '' ? 0 : Number(x.cnt2);
+            if (isNaN(a) || isNaN(b) || a < 0 || b < 0) { alert((i + 1) + '번째 사진(문의 답변)의 복구·축복 횟수를 확인하세요.'); return; }
+            if (a + b <= 0) { alert((i + 1) + '번째 사진(문의 답변)의 복구 또는 축복 횟수를 입력하세요.'); return; }
+        } else if (x.cnt === '' || isNaN(Number(x.cnt)) || Number(x.cnt) < 0) { alert((i + 1) + '번째 사진의 횟수를 입력하세요.'); return; }
     }
-    if (rbCountKind('recovery') > RB_MAX_PER_KIND || rbCountKind('blessing') > RB_MAX_PER_KIND) { alert('복구·축복 사진은 각각 ' + RB_MAX_PER_KIND + '장까지입니다.'); return; }
+    if (rb.shots.length > RB_MAX_SHOTS) { alert('사진은 최대 ' + RB_MAX_SHOTS + '장까지입니다.'); return; }
     const t = rbTotals();
     if (t.recovery + t.blessing + transfer <= 0) { alert('복구·축복·이전 횟수가 모두 0입니다. 횟수를 확인하세요.'); return; }
-    // 같은 사진을 두 번 올렸는지
-    for (const kind of ['recovery', 'blessing']) {
-        const same = rb.shots.filter(x => x.kind === kind);
-        if (same.length === 2 && same[0].data === same[1].data) { alert(RB_KIND[kind] + ' 사진이 같은 사진으로 두 번 올라갔습니다. 하나를 지워주세요.'); return; }
-        if (same.length === 2 && Number(same[0].cnt) === Number(same[1].cnt) && !confirm(RB_KIND[kind] + ' 사진 두 장의 횟수가 같습니다(' + same[0].cnt + '회).\n서로 다른 캐릭터 사진이 맞나요? 합산해서 신청합니다.')) return;
+    // 같은 사진을 두 번 올렸는지 / 같은 종류에서 횟수가 똑같은 사진이 있는지 (서로 다른 캐릭터 사진이 맞는지 확인)
+    for (let i = 0; i < rb.shots.length; i++) {
+        for (let j = i + 1; j < rb.shots.length; j++) {
+            if (rb.shots[i].data === rb.shots[j].data) { alert((i + 1) + '번째와 ' + (j + 1) + '번째 사진이 같은 사진입니다. 하나를 지워주세요.'); return; }
+        }
     }
+    const sameCnt = [];
+    for (let i = 0; i < rb.shots.length; i++) {
+        for (let j = i + 1; j < rb.shots.length; j++) {
+            const p = rb.shots[i], q = rb.shots[j];
+            if (p.kind !== q.kind) continue;
+            const eq = p.kind === 'inquiry' ? (Number(p.cnt) || 0) === (Number(q.cnt) || 0) && (Number(p.cnt2) || 0) === (Number(q.cnt2) || 0) : Number(p.cnt) === Number(q.cnt);
+            if (eq) sameCnt.push((i + 1) + '번·' + (j + 1) + '번 (' + RB_KIND[p.kind] + ' ' + (Number(p.cnt) || 0) + (p.kind === 'inquiry' ? '/' + (Number(p.cnt2) || 0) : '') + '회)');
+        }
+    }
+    if (sameCnt.length && !confirm('횟수가 똑같은 사진이 있습니다: ' + sameCnt.join(', ') + '\n서로 다른 캐릭터 사진이 맞나요? 모두 합산해서 신청합니다.')) return;
     // 점수는 한 주 누적값이라 한 사람당 한 건만 유지: 확정 전 신청은 새 내용으로 교체(재신청), 확정되면 불가 — 서버 값으로 확인
     let existing = localMine;
     try { existing = Object.values((await db.ref('boss_reimburse/' + week).once('value')).val() || {}).filter(r => r && Number(r.userId) === Number(user.id)); } catch (e) { /* 화면에 있는 값으로 확인 */ }
@@ -5164,7 +5221,9 @@ async function rbSubmit() {
     const req = {
         id: id, userId: Number(user.id), name: user.name,
         recoveryCnt: t.recovery, blessingCnt: t.blessing, transferCnt: transfer,
-        shots: rb.shots.map(x => ({ kind: x.kind, cnt: Number(x.cnt) || 0, auto: x.auto === null ? null : x.auto })),   // 사진별 횟수 + 자동 인식값(수정 여부 확인용)
+        shots: rb.shots.map(x => x.kind === 'inquiry'
+            ? { kind: 'inquiry', cnt: Number(x.cnt) || 0, cnt2: Number(x.cnt2) || 0, auto: x.auto === null ? null : x.auto, auto2: x.auto2 === null || x.auto2 === undefined ? null : x.auto2 }
+            : { kind: x.kind, cnt: Number(x.cnt) || 0, auto: x.auto === null ? null : x.auto }),   // 사진별 횟수 + 자동 인식값(수정 여부 확인용)
         memo: memo, imgCount: rb.shots.length, status: 'pending', paid: false, by: deviceId(), createdAt: nowIso()
     };
     const keep = old.find(o => Number(o.extraAmount) > 0);                  // 운영진이 넣어 둔 추가비용은 재신청해도 유지
@@ -5344,6 +5403,7 @@ function rbRenderMine() {
 function rbShotsLine(r) {
     if (!Array.isArray(r.shots) || !r.shots.length) return '';
     const parts = r.shots.map(x => {
+        if (x.kind === 'inquiry') return '문의 답변 복구 ' + fmt(x.cnt) + '회 · 축복 ' + fmt(x.cnt2) + '회' + ((x.auto === null || x.auto === undefined) && (x.auto2 === null || x.auto2 === undefined) ? ' (직접 입력)' : '');
         const k = RB_KIND[x.kind] || '?';
         const auto = (x.auto === undefined || x.auto === null) ? ' (직접 입력)' : (Number(x.auto) !== Number(x.cnt) ? ' ✏️수정(자동 인식 ' + x.auto + ')' : '');
         return k + ' ' + fmt(x.cnt) + '회' + auto;
@@ -6147,7 +6207,8 @@ window.Settle = {
     openManagers, filterManagerRows, saveManagers,
     openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
     showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
-    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
+    _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
+    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
