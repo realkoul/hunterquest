@@ -6294,6 +6294,24 @@ function assignTeamChipsHtml(s, side) {
     return `<div style="margin-top:2px;">${chips}</div>`;
 }
 
+// 달력의 어떤 스케줄과도 연결되지 않았지만 인식 결과가 있는 칸 (예: 스케줄에 없는 이름) — 여기서도 고칠 수 있게 따로 모아 보여줌
+function assignOtherTeamSlotsHtml(schedules) {
+    if (!assignTeamData || !Object.keys(assignTeamData).length) return '';
+    const covered = new Set();
+    schedules.forEach(s => ['L', 'R', null].forEach(side => scheduleTeamSlots(s, side).forEach(x => covered.add(x.group + '|' + x.slot))));
+    const extra = [];
+    Object.entries(assignTeamData).forEach(([group, slots]) => {
+        if (!slots || typeof slots !== 'object') return;
+        Object.entries(slots).forEach(([slot, team]) => { if (team && !covered.has(group + '|' + slot)) extra.push({ group, slot, team }); });
+    });
+    if (!extra.length) return '';
+    const chips = extra.map(x => {
+        const guess = String(x.team).startsWith('?');
+        return `<span onclick="assignTeamEdit('${x.group}','${x.slot}','${x.slot}')" style="display:inline-block; margin:3px; padding:3px 10px; border-radius:12px; font-size:0.78rem; cursor:pointer; background:${guess ? '#fff3cd' : '#f1f3f4'}; border:1px ${guess ? 'dashed #e67e22' : 'solid #dee2e6'};">${_ocrEsc(x.group === '일요일텍스트' ? '일요일' : x.group)} ${_ocrEsc(x.slot)} : ${_ocrEsc(guess ? '🤔' + String(x.team).slice(1) : x.team)}</span>`;
+    }).join('');
+    return `<div style="margin-top:10px; padding:8px 10px; background:#f8f9fa; border-radius:8px;"><div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:2px;">달력에 없는 스케줄의 담당 팀 (눌러서 수정)</div>${chips}</div>`;
+}
+
 function assignTeamEdit(group, slot, label) {
     assignTeamEditKey = (assignTeamEditKey && assignTeamEditKey.group === group && assignTeamEditKey.slot === slot) ? null : { group, slot, label };
     renderAssignCalendar();
@@ -6456,7 +6474,7 @@ function renderAssignCalendar() {
         html += '</tr>';
     }
     html += '</tbody></table>';
-    html = assignTeamEditorHtml() + html;
+    html = assignTeamEditorHtml() + html + assignOtherTeamSlotsHtml(schedules);
 
     document.getElementById('assign-calendar-body').innerHTML = html;
     updateAssignCount();
@@ -6717,6 +6735,7 @@ async function loadTeamEditTable() {
     const server = teamEditServer();
     const weekStartStr = adminWeekStr();
     const tableEl = document.getElementById('team-edit-table');
+    if (!tableEl) return;                                           // ④ 표는 ③ 배정 달력으로 합쳐져 화면에서 없어짐 (안전장치)
     tableEl.innerHTML = '<p style="color:#95a5a6;">불러오는 중...</p>';
 
     let data = {};

@@ -429,7 +429,7 @@
                         </div>
                     </div>
 
-                    <div style="font-size:0.9rem; font-weight:bold; color:#2c3e50; margin:4px 0 8px;">③ 담당 서버 배정 <span style="font-weight:normal; color:#7f8c8d; font-size:0.78rem;">(이 서버가 맡는 보스 고르기)</span></div>
+                    <div style="font-size:0.9rem; font-weight:bold; color:#2c3e50; margin:4px 0 8px;">③ 담당 서버 배정 · 담당 팀 확인 <span style="font-weight:normal; color:#7f8c8d; font-size:0.78rem;">(보스 칸을 눌러 서버 배정 / 칸 안의 팀 이름을 눌러 담당 팀 수정)</span></div>
                     <!-- 달력 영역 -->
                     <div id="assign-calendar" style="display:none;">
                         <p style="font-size:0.85rem; color:#7f8c8d; margin:0 0 10px 0;">
@@ -454,19 +454,6 @@
                     </div>
                     <div id="assign-placeholder" style="color:#aaa; font-size:0.9rem; padding:10px 0;">
                         ← 서버를 먼저 선택하세요
-                    </div>
-                    <!-- ④ 담당 팀 확인·수정 (예전의 '담당 팀 직접 수정'을 이 화면으로 합침) -->
-                    <div style="margin-top:18px; border-top:1px dashed #dee2e6; padding-top:14px;">
-                        <details id="team-edit-details" ontoggle="if (this.open) loadTeamEditTable();">
-                            <summary style="cursor:pointer; font-size:0.9rem; font-weight:bold; color:#2c3e50;">④ 담당 팀 확인·수정 <span style="font-weight:normal; color:#7f8c8d; font-size:0.78rem;">(잘못 인식된 칸만 고치세요)</span></summary>
-                            <div style="display:none;">
-                                <select id="team-edit-server-select" onchange="loadTeamEditTable()">
-                                    <option value="jingir">진기르</option><option value="pandora">판도라</option><option value="support">지원</option>
-                                </select>
-                            </div>
-                            <div style="margin:10px 0;"><button class="btn btn-secondary" onclick="loadTeamEditTable()" style="width:auto; padding:8px 14px;">🔄 다시 불러오기</button></div>
-                            <div id="team-edit-table" style="max-height:500px; overflow-y:auto;"></div>
-                        </details>
                     </div>
                 </div>
 
