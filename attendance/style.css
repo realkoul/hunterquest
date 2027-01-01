@@ -376,6 +376,18 @@
    ============================================================ */
 .st-tab { padding: 5px 12px; border-radius: 14px; border: 1.5px solid #d5d8dc; background: white; color: #5d6d7e; font-size: 0.78rem; font-weight: bold; cursor: pointer; }
 .st-tab.on { background: #34495e; border-color: #34495e; color: white; }
+.st-fil { width: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .st-fil .lb { flex: none; width: 30px; font-size: 0.78rem; font-weight: bold; color: #7f8c8d; }
+.st-fil + .st-fil { padding-top: 8px; border-top: 1px dashed #e5e8ea; }
+.st-past { border: 1px solid #d5dbdf; border-radius: 10px; margin-bottom: 10px; overflow: hidden; background: white; }
+.st-past > summary { cursor: pointer; padding: 10px 12px; background: #f8f9fa; font-size: 0.88rem; font-weight: bold; color: #2c3e50; } .st-past > summary .sub { float: right; } .st-past .sub { font-size: 0.76rem; font-weight: normal; color: #7f8c8d; }
+.st-past-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 12px; border-top: 1px solid #f0f0f0; font-size: 0.86rem; color: #2c3e50; line-height: 1.5; }
+.st-past-row .n { flex: 1; min-width: 150px; } .st-past-row .amt { color: #16a085; } .st-past-row .bt { display: flex; gap: 5px; }
+.st-past-row button { padding: 6px 10px; border: 1px solid #bdc3c7; border-radius: 7px; background: white; color: #34495e; font-size: 0.78rem; font-weight: bold; cursor: pointer; }
+.past-one { border: 1px solid #dfe3e6; border-radius: 10px; padding: 11px 12px; margin-bottom: 8px; background: white; }
+.past-h { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 0.9rem; color: #2c3e50; }
+.past-t { margin: 10px 0 4px; font-size: 0.8rem; font-weight: bold; color: #5d6d7e; }
+.past-items { max-height: 260px; overflow-y: auto; background: #f8f9fa; border-radius: 8px; padding: 4px 10px; } .past-items > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 0.84rem; color: #2c3e50; } .past-items b { color: #2980b9; } .past-items .sub { color: #7f8c8d; font-size: 0.76rem; }
+.past-names { display: flex; flex-wrap: wrap; gap: 5px; } .past-names span { padding: 3px 9px; border-radius: 12px; background: #f1f4f6; font-size: 0.8rem; color: #34495e; } .past-names .me { background: #fff1dc; color: #d35400; font-weight: bold; }
 .st-acc { border: 1px solid #f5cba7; border-radius: 10px; margin: 0 0 10px; overflow: hidden; background: white; }
 .st-acc > summary { cursor: pointer; padding: 10px 12px; background: #fffaf2; font-size: 0.86rem; font-weight: bold; color: #2c3e50; } .st-acc > summary b { color: #e67e22; }
 .st-acc-wk { display: flex; justify-content: space-between; gap: 8px; padding: 7px 12px; background: #f4f6f7; font-size: 0.8rem; font-weight: bold; color: #5d6d7e; position: sticky; top: 0; } .st-acc-wk b { color: #e67e22; }
@@ -464,6 +476,7 @@
     #settle-pane-items:has(> #settle-calc-card:not([style*="none"])) { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }      /* 관리자·담당자: 정산 쪽을 넓게 */
     #settle-pane-items > .card { grid-column: 1; grid-row: 1 / span 2; border-bottom: none; }
     #settle-pane-items > #settle-mypay-card { grid-column: 2; grid-row: 1; margin: 16px 18px 0 0; }
+    #settle-pane-items > #settle-past-card { grid-column: 2; grid-row: 2; padding-left: 0; }
     #settle-pane-items > #settle-calc-card { grid-column: 2; grid-row: 2; padding-left: 0; }
 
     /* 주간 현황 */

@@ -136,6 +136,9 @@ function buildRoot() {
             <div id="settle-mypay"></div>
         </div>
 
+        <!-- 지난 정산 내역 (혈원용 · 관리자·담당자는 보관함의 [정산 이력]으로 봄) -->
+        <div class="card" id="settle-past-card" style="display:none;"></div>
+
         <!-- 보관함 -->
         <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
@@ -184,6 +187,7 @@ function viewerSync() {
     if (!mg && state.stFilter === 'undelivered') state.stFilter = 'all';
     if (!mg && state.stSort === 'price') state.stSort = 'recent';
     const calc = $('settle-calc-card'); if (calc) calc.style.display = mg ? '' : 'none';
+    const past = $('settle-past-card'); if (past && (past.style.display === 'none') !== mg) renderPastCard();      // 관리자 모드를 켜고 끄면 혈원용 정산 내역도 바로 숨김/표시
 }
 
 // ── 탭 진입/모드 변경 ────────────────────────────────────
@@ -1556,14 +1560,14 @@ function renderStorage() {
                    + (mg ? actBtn('💰 입찰/판매', 'Settle.openAuction()', '#e67e22') : '')
                    + (isAdmin ? actBtn('🙋 입찰 신청' + (pendingBids().length ? ' (' + pendingBids().length + ')' : ''), 'Settle.openBidAdmin()', '#e67e22') : '');
     fil.innerHTML =
-        chip('전체', state.stFilter === 'all', '#5D6D7E', "Settle.setStorageFilter('all')")
+        '<div class="st-fil"><span class="lb">상태</span>' + chip('전체', state.stFilter === 'all', '#5D6D7E', "Settle.setStorageFilter('all')")
         + chip('보관중', state.stFilter === 'pending', '#e67e22', "Settle.setStorageFilter('pending')")
         + chip('판매완료 (정산 대기)', state.stFilter === 'sold', '#27ae60', "Settle.setStorageFilter('sold')")
         + chip('정산 완료 아이템', state.stFilter === 'settled', '#16a085', "Settle.setStorageFilter('settled')")
         + (mg ? chip('미전달' + (state.undelivLoaded ? ' ' + notInStorage().length : ''), state.stFilter === 'undelivered', '#d35400', "Settle.setStorageFilter('undelivered')") : '')
-        + '<span style="color:#ddd;">|</span>'
+        + '</div><div class="st-fil"><span class="lb">서버</span>'
         + chip('전서버', !state.stServer, '#95a5a6', "Settle.setStorageServer('')")
-        + Object.keys(SERVERS).map(k => chip(SERVERS[k].name, state.stServer === k, SERVERS[k].color, `Settle.setStorageServer('${k}')`)).join('');
+        + Object.keys(SERVERS).map(k => chip(SERVERS[k].name, state.stServer === k, SERVERS[k].color, `Settle.setStorageServer('${k}')`)).join('') + '</div>';
 
     if (state.stFilter === 'undelivered') { renderUndelivered(box); return; }
 
@@ -1583,13 +1587,14 @@ function renderStorage() {
     renderCatBar(base, list.length);
 
     const pendingN = state.storage.filter(i => !i.sold).length;
-    const soldTotal = state.storage.filter(i => i.sold).reduce((t, i) => t + (Number(i.bidPrice) || 0), 0);
     const waiting = unsettledItems().reduce((t, i) => t + (Number(i.bidPrice) || 0), 0);
     const tile = (label, val, bg, color, sub) => `<div style="flex:1; background:${bg}; border-radius:8px; padding:8px; text-align:center;"><div style="font-size:0.74rem; color:#7f8c8d;">${label}</div><div style="font-size:1.05rem; font-weight:bold; color:${color};">${val}</div>${sub ? `<div style="font-size:0.7rem; color:#7f8c8d; margin-top:2px;">${sub}</div>` : ''}</div>`;
-    const soldN = state.storage.filter(i => i.sold).length;
+    const waitN = unsettledItems().length, past = settleHistory(), allSv = state.stServer ? '전체 서버 합계' : '';
+    const since = sinceText(past);
     const head = mg
-        ? `<div style="display:flex; gap:8px; margin-bottom:10px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('아이템 판매 금액', fmt(soldTotal) + ' ' + UNIT, '#d5f4e6', '#27ae60', soldTotal ? (waiting ? '정산 대기 ' + fmt(waiting) : '모두 정산됨') : '')}</div>`
-        : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('판매완료', soldN + '개', '#eef2f3', '#7f8c8d')}</div>`
+        ? `<div style="display:flex; gap:8px; margin-bottom:10px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9', allSv)}${tile('💰 지금 쌓인 금액', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', (waiting ? since + '판매 ' + waitN + '건' : '정산할 금액이 없습니다') + (allSv ? ' · ' + allSv : ''))}</div>`
+          + settleHistoryHtml(past)
+        : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('판매완료 (정산 대기)', state.storage.filter(i => i.sold && !i.settledId).length + '개', '#eef2f3', '#7f8c8d')}</div>`
           + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('현재 정산해야 할 다이아', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '판매가 끝났고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>`;      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
 
     const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. 입찰가는 관리자가 정해 둔 가격이고, 낙찰은 관리자가 확정합니다.</div>' : '';
@@ -1651,6 +1656,29 @@ function renderStorage() {
         html += state.stFilter === 'settled' ? inner : stGroupHtml('settledAll', false, '✅ 정산 완료 아이템', `${settled.length}개 · 정산 ${keys.length}번`, null, null, inner);
     }
     box.innerHTML = head + bidHint + html;
+}
+// 📜 정산 이력: 정산할 때마다 한 줄 (언제 · 무엇을 · 얼마나). 보관함 아이템의 정산 번호로 만들어서 따로 읽지 않음
+function settleHistory() {
+    const g = groupList(state.storage.filter(i => i.sold && i.settledId), i => String(i.settledId));
+    return Object.keys(g).map(k => { const r = settlementOf(k); return { id: k, at: settledDay(g[k][0]), items: g[k], sum: r && Number(r.totalAmount) ? Number(r.totalAmount) : priceSum(g[k]), month: r && r.month ? r.month : '' }; })
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+function soldRange(l) { const a = l.map(soldDay).filter(dayObj).sort(), x = dayLab(a[0]), y = dayLab(a[a.length - 1]); return !a.length || x === y ? x : x + ' ~ ' + y; }
+function sinceText(past) {                                            // "지난 정산 이후" — 쌓인 돈이 모두 지난 정산보다 뒤에 팔린 것일 때만 표시
+    return past.length && unsettledItems().every(i => String(soldDay(i)) > String(past[0].at)) ? '지난 정산(' + dayLab(past[0].at).replace(/\(.\)$/, '') + ') 이후 ' : '';
+}
+let pastOpen = false;
+function pastToggle(on) { pastOpen = !!on; }
+function settleHistoryHtml(past) {
+    if (!past.length) return '';
+    return `<details class="st-past"${pastOpen ? ' open' : ''} ontoggle="Settle.pastToggle(this.open)"><summary><span>📜 정산 이력 <b>${past.length}번</b></span><span class="sub">최근 ${dayLab(past[0].at)} · ${fmt(past[0].sum)} ${UNIT}</span></summary>
+        <div style="max-height:320px; overflow-y:auto;">${past.map((p) => { const d = dayObj(p.at), k = esc(sid(p.id)); return `<div class="st-past-row"><span class="n"><b>${d ? d.getFullYear() + '. ' : ''}${dayLab(p.at)} 정산</b>${p.month ? ` <span style="color:#e67e22; font-size:0.76rem;">${esc(monthLabel(p.month))} 분배</span>` : ''}<br><span class="sub">아이템 ${p.items.length}개 · ${soldRange(p.items)} 판매분</span></span><b class="amt">${fmt(p.sum)}</b><span class="bt"><button onclick="Settle.pastItems('${k}')">아이템</button><button onclick="Settle.openSettlement('${k}')">수령 현황</button></span></div>`; }).join('')}</div></details>`;
+}
+function pastItems(k) {                                               // 정산 이력 → 그때 정산한 아이템만 펼쳐 보기
+    settleHistory().forEach(p => { stGrpOpen['set' + sid(p.id)] = sid(p.id) === k; });
+    state.stServer = ''; state.stQuery = ''; const q = $('settle-st-q'); if (q) q.value = '';
+    state.stCat = { type: '', job: '' };
+    setStorageFilter('settled');
 }
 // 보관함 묶음: 펼친 묶음만 카드를 그림 (아이템이 많아도 가볍게). 펼침 상태는 다시 그려도 유지
 let stGroup = ''; try { stGroup = localStorage.getItem('stGroup') || ''; } catch (e) { /* 무시 */ }
@@ -3655,7 +3683,7 @@ function renderCalcActions() {
                   + actBtn('📋 정산 내역', 'Settle.showHistory()', '#3498db');
     const acc = $('settle-accum');                                                  // 분배 누적금: 판매는 끝났지만 아직 정산하지 않은 낙찰액의 합 (정산완료하면 0)
     if (acc) acc.innerHTML = canManage()
-        ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` + accumListHtml(its) : '';
+        ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? sinceText(settleHistory()) + '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` + accumListHtml(its) : '';
 }
 
 function openCalc() {
@@ -4401,7 +4429,47 @@ function myPayMatches() {                                      // 정산 기록 
     });
     return out.sort((a, b) => String(b.r.createdAt || '').localeCompare(String(a.r.createdAt || '')));
 }
+// ============================================================
+// 📜 지난 정산 내역 (혈원용) — 주차를 고르면: 언제 정산했고 · 어떤 아이템이 얼마에 팔렸고 · 누가 분배 받았는지
+//   낙찰자와 다른 사람이 받은 금액은 화면에 만들지 않음 (내 금액은 [내 분배금]에서)
+// ============================================================
+let pastCardOpen = false, pastWeek = '';
+function pastCardToggle(on) { pastCardOpen = !!on; }
+function pastPick(v) { pastWeek = v; renderPastCard(); }
+function renderPastCard() {
+    const card = $('settle-past-card');
+    if (!card) return;
+    if (canManage()) { card.style.display = 'none'; card.innerHTML = ''; return; }
+    card.style.display = '';
+    ensureMyPay();
+    const msg = (t, c) => { card.innerHTML = `<h2 style="font-size:1.05rem; margin:0 0 6px;">📜 지난 정산 내역</h2><div style="font-size:0.84rem; color:${c || '#95a5a6'};">${t}</div>`; };
+    if (!state.mypay.loaded) { msg('불러오는 중…'); return; }
+    if (state.mypay.err) { msg('정산 내역을 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요.', '#c0392b'); return; }
+    const list = state.mypay.list.filter(r => r.createdAt).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    if (!list.length) { msg('아직 정산한 내역이 없어요.'); return; }
+    const g = groupList(list, r => wedOf(r.createdAt)), weeks = Object.keys(g).sort().reverse();
+    if (!weeks.includes(pastWeek)) pastWeek = weeks[0];
+    const mine = myUsers(), ids = new Set(mine.map(u => Number(u.id))), names = new Set(mine.map(u => u.name));
+    const isMe = (x) => (x.userId !== undefined && x.userId !== null) ? ids.has(Number(x.userId)) : names.has(x.name);
+    const one = (r) => {
+        const its = Object.values(r.items || {}).filter(Boolean).sort((a, b) => (Number(b.bidPrice) || 0) - (Number(a.bidPrice) || 0)), rc = recipientsOf(r).filter(x => Number(x.amount) > 0);
+        return `<div class="past-one">
+            <div class="past-h"><span><b>📊 ${dayLab(r.createdAt)} 정산</b>${r.month ? ` <span style="color:#e67e22; font-size:0.78rem;">${esc(monthLabel(r.month))} 분배</span>` : ''}</span><b style="color:#16a085;">총 ${fmt(r.totalAmount)} ${UNIT}</b></div>
+            <div class="past-t">🏷️ 팔린 아이템 ${its.length}개</div>
+            <div class="past-items">${its.map(i => `<div><span>${esc(i.itemName)}${i.bossVariant ? ' <span class="sub">(' + esc(i.bossVariant) + ')</span>' : ''}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}</div>
+            <div class="past-t">👥 분배 받은 사람 ${rc.length}명</div>
+            <div class="past-names">${rc.map(x => `<span${isMe(x) ? ' class="me"' : ''}>${isMe(x) ? '⭐ ' : ''}${esc(x.name)}</span>`).join('')}</div>
+        </div>`;
+    };
+    card.innerHTML = `<details${pastCardOpen ? ' open' : ''} ontoggle="Settle.pastCardToggle(this.open)">
+        <summary style="cursor:pointer;"><span style="font-size:1.05rem; font-weight:bold; color:#2c3e50;">📜 지난 정산 내역</span> <span style="font-size:0.78rem; color:#7f8c8d;">최근 ${dayLab(list[0].createdAt)} · ${fmt(list[0].totalAmount)} ${UNIT}</span></summary>
+        <div style="display:flex; align-items:center; gap:8px; margin:12px 0 8px;"><label for="settle-past-week" style="flex:none; margin:0; font-size:0.84rem; font-weight:bold; color:#555;">주차</label>
+            <select id="settle-past-week" onchange="Settle.pastPick(this.value)" style="flex:1; min-width:0; margin:0; padding:9px 10px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.88rem; font-weight:bold;">${weeks.map(k => `<option value="${k}"${k === pastWeek ? ' selected' : ''}>${esc(wedLab(k))}${g[k].length > 1 ? ' · 정산 ' + g[k].length + '번' : ''}</option>`).join('')}</select></div>
+        ${g[pastWeek].map(one).join('')}
+        <div style="font-size:0.74rem; color:#95a5a6; line-height:1.5;">정산한 주차만 나와요. 내가 받은 금액은 [💰 내 분배금]에서 볼 수 있어요.</div></details>`;
+}
 function renderMyPay() {
+    renderPastCard();
     const card = $('settle-mypay-card'), box = $('settle-mypay');
     if (!card || !box) return;
     const mine = myUsers();
@@ -6425,7 +6493,7 @@ window.Settle = {
     showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
-    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
+    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, pastCardToggle, pastPick, pastToggle, pastItems, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
     rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
