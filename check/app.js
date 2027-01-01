@@ -1336,6 +1336,7 @@ function renderAttendanceTable() {
     if (document.getElementById('total-count')) {
         document.getElementById('total-count').textContent = users.length;
     }
+    if (document.getElementById('att-list-count')) document.getElementById('att-list-count').textContent = users.length + '명';
     
     tbody.innerHTML = filteredUsers.map(u => {
         const attendanceData = todayAttendance?.attendees?.[u.id];
@@ -1485,6 +1486,7 @@ function adminCancelAttendance(userId) {
     up[`boss_attendance/${key}/attendees/${userId}`] = null;
     up[`boss_attendance/${key}/servers/${Number(userId)}`] = null;
     return db.ref().update(up).then(() => {
+        if (window.Settle && Settle.logAct) Settle.logAct('undo', '출석 취소: ' + (u ? u.name : userId) + ' · ' + label + ' (' + dateForKey + ')');
         if (todayAttendance && todayAttendance.attendees) delete todayAttendance.attendees[userId];
         renderAttendanceTable();
         if (typeof renderTodaySchedules === 'function') renderTodaySchedules();
@@ -1493,6 +1495,12 @@ function adminCancelAttendance(userId) {
 }
 
 // 스케줄 렌더링
+const _schDayOpen = {};                                   // 주간 현황(좁은 화면): 직접 펼치거나 접은 요일
+function toggleSchDay(i, el) {
+    const col = el.parentElement;
+    _schDayOpen[i] = col.classList.contains('fold');
+    col.classList.toggle('fold', !_schDayOpen[i]);
+}
 function renderSchedules() {
     const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('weekly-schedules-calendar');
@@ -1640,10 +1648,10 @@ function renderSchedules() {
                 const daySchedules = schedulesByDay[dayIndex];
                 
                 return `
-                    <div class="day-column ${dayClass}" style="${isToday ? 'border-color:#e67e22; border-width:2px;' : ''}">
-                        <div class="day-header ${dayClass}" style="${isToday && !dayClass ? 'background:linear-gradient(135deg,#e67e22 0%,#d35400 100%);' : ''}">
+                    <div class="day-column ${dayClass}${(_schDayOpen[dayIndex] === undefined ? isToday : _schDayOpen[dayIndex]) ? '' : ' fold'}" style="${isToday ? 'border-color:#e67e22; border-width:2px;' : ''}">
+                        <div class="day-header ${dayClass}" onclick="toggleSchDay(${dayIndex}, this)" style="${isToday && !dayClass ? 'background:linear-gradient(135deg,#e67e22 0%,#d35400 100%);' : ''}">
                             ${days[dayIndex]}${isToday ? ' <span style="font-size:0.7rem;background:rgba(255,255,255,0.3);padding:1px 5px;border-radius:8px;vertical-align:middle;">오늘</span>' : ''}
-                            <div style="font-size: 0.85rem; opacity: 0.9; margin-top: 4px;">
+                            <div class="day-cnt" style="font-size: 0.85rem; opacity: 0.9; margin-top: 4px;">
                                 ${daySchedules.length}개
                             </div>
                         </div>
@@ -2095,7 +2103,7 @@ function calculateStats(attendanceData) {
     const totalSchedules = weeklyBossCount;
     console.log('📊 총 출석 횟수:', totalSchedules, '(쟁참여 포함:', warBossCount, ')');
 
-    // 개인별 참여율: 각 유저 서버 기준 스케줄 수를 분모로 사용
+    // 개인별 출석률: 각 유저 서버 기준 스케줄 수를 분모로 사용
     // 서버별 총 출석 횟수 미리 계산
     // serverTotalMap: 위에서 집계한 serverBossCount 재활용
     const serverTotalMap = { ...serverBossCount };
@@ -2137,7 +2145,7 @@ function renderStats(stats) {
         filteredStats = filteredStats.filter(s => s.server === serverFilter);
     }
     
-    // 전체 통계 평균 참여율: 서버 탭 기준 유저들의 평균
+    // 전체 통계 평균 출석률: 서버 탭 기준 유저들의 평균
     const statsServerFilter = currentStatsServer === 'all' ? null : currentStatsServer;
     const statsFiltered = statsServerFilter
         ? Object.values(stats.userStats).filter(s => s.server === statsServerFilter)
@@ -2178,7 +2186,7 @@ function renderStats(stats) {
             }
         }
 
-        // 기본 정렬: 내 이름 우선 → 참여율 내림차순 → 이름 가나다순
+        // 기본 정렬: 내 이름 우선 → 출석률 내림차순 → 이름 가나다순
         if (aIsMine && !bIsMine) return -1;
         if (!aIsMine && bIsMine) return 1;
         if (aIsMine && bIsMine) return myNames.indexOf(a.userName) - myNames.indexOf(b.userName);
@@ -2195,14 +2203,14 @@ function renderStats(stats) {
         const rowStyle = isMyName ? 'background: #fff3cd; border-left: 4px solid #ffc107;' : '';
         
         return `
-            <tr style="${rowStyle}">
+            <tr style="${rowStyle}cursor:pointer;" onclick="showUserBossCalendar('${s.userName}')">
                 <td>${i + 1}</td>
-                <td><a href="javascript:void(0)" onclick="showUserBossCalendar('${s.userName}')" style="color: #3498db; text-decoration: none; font-weight: bold; cursor: pointer;">${s.userName}</a></td>
-                <td>${serverName}</td>
-                <td style="color:#7f8c8d;">${s.serverTotal || '-'}</td>
+                <td style="color:#3498db; font-weight:bold;">${s.userName}</td>
+                <td><strong>${s.rate}%</strong></td>
                 <td>${s.present}</td>
                 <td>${s.absent}</td>
-                <td><strong>${s.rate}%</strong></td>
+                <td style="color:#7f8c8d;">${s.serverTotal || '-'}</td>
+                <td>${serverName}</td>
             </tr>
         `;
     }).join('');
@@ -2218,6 +2226,24 @@ function renderStats(stats) {
         }
     }
 };
+
+// 👥 전체 출석 명단 접기/펼치기: 넓은 화면은 펼친 채로, 좁은 화면은 접은 채로 시작. 한 번 누르면 이 기기에 기억
+function setAttendList(open) {
+    const body = document.getElementById('att-list-body'), btn = document.getElementById('att-list-btn'), ar = document.getElementById('att-list-arrow');
+    if (!body) return;
+    body.style.display = open ? '' : 'none';
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (ar) ar.textContent = open ? '▼' : '▶';
+}
+function toggleAttendList() {
+    const open = document.getElementById('att-list-body').style.display === 'none';
+    setAttendList(open);
+    try { localStorage.setItem('attListOpen', open ? '1' : '0'); } catch (e) { /* 무시 */ }
+}
+(function () {
+    let v = null; try { v = localStorage.getItem('attListOpen'); } catch (e) { /* 무시 */ }
+    setAttendList(v === null ? window.innerWidth >= 1024 : v === '1');
+})();
 
 // 통계 필터
 function filterStats() {
@@ -2935,7 +2961,7 @@ function showBossAttendance(bossId, bossName) {
             html += `
                 <div style="margin-bottom:20px; border:2px solid #e0e0e0; border-radius:8px; overflow:hidden;">
                     <div style="padding:12px; background:#34495e; color:white; font-weight:bold;">
-                        📅 ${dayData.dateStr} (${dayData.dayName}) - 참여율 ${rate}% (${presentTotal}/${total}명)
+                        📅 ${dayData.dateStr} (${dayData.dayName}) - 출석률 ${rate}% (${presentTotal}/${total}명)
                     </div>
                     <div style="padding:15px;">
             `;
@@ -3143,7 +3169,7 @@ function showUserBossCalendar(userName) {
             ? (totalPresent / weeklyBossCount * 100).toFixed(1) 
             : '0.0';
         
-        console.log(`📊 통계: 출석 ${totalPresent}, 불참 ${totalAbsent}, 미기록 ${unmarked}, 진행된 보스 ${weeklyBossCount}, 참여율 ${participationRate}%`);
+        console.log(`📊 통계: 출석 ${totalPresent}, 불참 ${totalAbsent}, 미기록 ${unmarked}, 진행된 보스 ${weeklyBossCount}, 출석률 ${participationRate}%`);
         
         // HTML 생성 - 날짜별 카드 형식
         let html = `
@@ -3315,14 +3341,14 @@ function showUserBossCalendar(userName) {
             `;
         });
         
-        // 통계 요약 (4개 칸: 출석, 불참, 미기록, 참여율)
+        // 통계 요약 (4개 칸: 출석, 불참, 미기록, 출석률)
         html += `
             </div>
             
             <div class="stats-summary">
                 <h3 style="margin: 0 0 8px 0; color: #2c3e50; font-size: 1rem;">📊 통계 요약</h3>
                 <div style="color: #7f8c8d; font-size: 0.85rem; margin-bottom: 12px;">
-                    이번 주 진행된 보스: <strong style="color: #2c3e50;">${weeklyBossCount}회</strong> (참여율 분모)
+                    이번 주 진행된 보스: <strong style="color: #2c3e50;">${weeklyBossCount}회</strong> (출석률 분모)
                 </div>
                 <div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
                     <div class="stat-item">
@@ -3339,7 +3365,7 @@ function showUserBossCalendar(userName) {
                     </div>
                     <div class="stat-item">
                         <div class="stat-value" style="color: #5D6D7E;">${participationRate}%</div>
-                        <div class="stat-label">참여율</div>
+                        <div class="stat-label">출석률</div>
                     </div>
                 </div>
             </div>
@@ -3535,6 +3561,7 @@ function deleteUser(userId, userName) {
     
     // Firebase에서 삭제
     db.ref(`boss_attendance_users/${userId}`).remove().then(() => {
+        if (window.Settle && Settle.logAct) Settle.logAct('del', '길드원 삭제: ' + userName);
         alert(`✅ "${userName}" 님이 삭제되었습니다.`);
     }).catch(error => {
         console.error('Error:', error);
@@ -3667,6 +3694,7 @@ async function deleteOldData(days) {
         // 모든 삭제 작업 실행
         await Promise.all(deletePromises);
         
+        if (window.Settle && Settle.logAct) Settle.logAct('del', '출석 데이터 삭제: ' + cutoffDateStr + ' 이전 ' + deleteCount + '개');
         alert(`✅ 완료!\n\n${deleteCount}개의 오래된 데이터를 삭제했습니다.`);
         
         // 통계 새로고침
@@ -3724,6 +3752,7 @@ async function deleteDataByDate() {
         // 모든 삭제 작업 실행
         await Promise.all(deletePromises);
         
+        if (window.Settle && Settle.logAct) Settle.logAct('del', '출석 데이터 삭제: ' + dateStr + ' ' + deleteCount + '개');
         alert(`✅ 완료!\n\n${dateStr} 날짜의 ${deleteCount}개 데이터를 삭제했습니다.`);
         
         // 입력 필드 초기화

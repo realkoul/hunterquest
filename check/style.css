@@ -521,3 +521,28 @@
 @media (min-width: 1600px) {
     .container { max-width: min(1800px, calc(100vw - 48px)); }              /* 큰 모니터에서는 화면과 이미지를 더 넓게 */
 }
+
+/* ── 접는 제목줄 · 할 일 · 처리 기록 · 관리 묶음 ── */
+.fold-h { display: flex; align-items: stretch; gap: 8px; margin-bottom: 10px; }
+.fold-h #att-list-btn { flex: 1; min-width: 0; text-align: left; padding: 11px 14px; border: 1px solid #e0e0e0; border-radius: 10px; background: white; color: #2c3e50; font-size: 0.92rem; font-weight: bold; cursor: pointer; }
+.fold-h .n { display: inline-block; white-space: nowrap; margin-left: 2px; padding: 1px 8px; border-radius: 10px; background: #eef2f5; color: #5D6D7E; font-size: 0.75rem; }
+#adm-todo { padding: 14px 18px 0; }
+.adm-todo { border: 1px solid #f5b7b1; border-radius: 10px; background: #fffafa; padding: 10px 12px; }
+.adm-todo .t { font-size: 0.92rem; font-weight: bold; color: #2c3e50; } .adm-todo .s { font-size: 0.76rem; font-weight: normal; color: #95a5a6; } .adm-todo .ok { margin-top: 4px; font-size: 0.84rem; color: #1e8449; }
+.adm-todo .g { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 6px; margin-top: 8px; }
+.adm-todo .g button { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 9px 10px; border: 1px solid #e0e0e0; border-radius: 8px; background: white; color: #2c3e50; font-size: 0.82rem; font-weight: bold; cursor: pointer; text-align: left; } .adm-todo .g b { color: #c0392b; white-space: nowrap; }
+.adm-gh { margin: 20px 2px 8px; font-size: 0.86rem; font-weight: bold; color: #7f8c8d; } .adm-gh:first-child { margin-top: 6px; }
+.stset { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 14px; }
+.stset button { padding: 12px 14px; border: 1.5px solid #d2b4de; border-radius: 8px; background: white; text-align: left; cursor: pointer; } .stset b { display: block; color: #6c3483; font-size: 0.92rem; } .stset span { font-size: 0.78rem; color: #7f8c8d; }
+.log-d { margin: 12px 0 2px; font-size: 0.82rem; font-weight: bold; color: #5d6d7e; } .log-r { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #f0f0f0; font-size: 0.86rem; color: #2c3e50; line-height: 1.55; } .log-r .tm { flex: none; color: #95a5a6; } .log-r .tx { min-width: 0; word-break: break-word; } .log-r .by { font-size: 0.76rem; color: #7f8c8d; }
+#stats-tbody tr:hover { background: #f4f8fb; }
+@media (min-width: 1024px) { .m-only { display: none; } .day-header { cursor: default; } }
+@media (max-width: 1023px) {
+    .adm-todo .g { grid-template-columns: repeat(2, minmax(0, 1fr)); } .adm-todo .g button { padding: 8px; font-size: 0.78rem; letter-spacing: -0.02em; }
+    #stats-table th, #stats-table td { padding: 10px 4px; font-size: 0.8rem; letter-spacing: -0.02em; } #stats-table th:first-child, #stats-table td:first-child { text-align: center; }
+    #tab-schedules .calendar-grid { gap: 8px; }
+    #tab-schedules .day-header { display: flex; gap: 8px; align-items: center; padding: 12px 14px; font-size: 1rem; cursor: pointer; }
+    #tab-schedules .day-header .day-cnt { margin: 0 0 0 auto !important; } #tab-schedules .day-header .day-cnt::after { content: ' ▲'; } #tab-schedules .fold .day-header .day-cnt::after { content: ' ▼'; }
+    #tab-schedules .fold .boss-item, #tab-schedules .fold .empty-day { display: none; }
+}
+@media (max-width: 380px) { #stats-table th, #stats-table td { padding-left: 3px; padding-right: 3px; } }

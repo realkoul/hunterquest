@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>헌터혈맹 출석관리 v2.0</title>
     <!-- 🔖 버전: 파일을 바꿔 올릴 때마다 이 번호와 아래 ?v= 번호를 함께 바꾸면 모든 기기가 바로 새 파일을 받음 -->
-    <meta name="app-version" content="2027.01.01-11">
-    <link rel="stylesheet" href="style.css?v=2027.01.01-11">
+    <meta name="app-version" content="2027.01.02-1">
+    <link rel="stylesheet" href="style.css?v=2027.01.02-1">
 </head>
 <body>
 <!-- 이미지 원본 크기 모달 (container 바깥 — 모바일 position:fixed 클리핑 버그 방지) -->
@@ -109,6 +109,9 @@
 
       <div class="pc-col pc-col-main"><!-- PC 왼쪽 단: 보스 · 내 이름 · 내 출석 · 오늘 스케줄 (좁은 화면에서는 그대로 위에서 아래로) -->
 
+        <!-- 🛎️ 관리자 할 일 (관리자·담당자만) — settlement.js 가 채움 -->
+        <div id="adm-todo" style="display:none;"></div>
+
         <!-- 상단: 내 이름 + 현재 보스 나란히 -->
         <div style="padding:14px 18px 0;">
             <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
@@ -152,7 +155,12 @@
         </div>
 
         <!-- 출석 체크 목록 -->
-        <div style="padding:14px 18px;">
+        <div style="padding:0 18px 14px;">
+          <div class="fold-h"><button type="button" id="att-list-btn" aria-expanded="true" onclick="toggleAttendList()"><span id="att-list-arrow">▼</span> 👥 출석 명단 <span class="n" id="att-list-count"></span></button>
+                <button class="btn btn-primary" onclick="showMyNameModal()" style="flex:0 0 auto; margin:0; padding:8px 14px; font-size:0.9rem; border-radius:8px;">
+                    ⭐ 내 이름
+                </button></div>
+          <div id="att-list-body">
             <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
                 <input type="text" id="search-user" placeholder="🔍 이름 검색..." onkeyup="filterAttendanceTable()" style="flex:1; min-width:140px; margin:0; padding:8px 10px; font-size:0.9rem; border:1.5px solid #d0d0d0; border-radius:8px;">
                 <select id="server-filter" onchange="filterAttendanceTable()" style="flex:0 0 110px; margin:0; padding:8px 10px; font-size:0.9rem; border:1.5px solid #d0d0d0; border-radius:8px;">
@@ -161,9 +169,6 @@
                     <option value="pandora">판도라</option>
                     <option value="support">지원</option>
                 </select>
-                <button class="btn btn-primary" onclick="showMyNameModal()" style="flex:0 0 auto; margin:0; padding:8px 14px; font-size:0.9rem; border-radius:8px;">
-                    ⭐ 내 이름
-                </button>
             </div>
             <p style="color:#7f8c8d; font-size:0.85rem; margin-bottom:10px;">
                 표시: <strong id="filtered-count">0</strong>명 / 전체: <strong id="total-count">0</strong>명
@@ -181,6 +186,7 @@
                     <tbody id="attendance-tbody"></tbody>
                 </table>
             </div>
+          </div>
         </div>
 
   </div>
@@ -202,14 +208,14 @@
                         style="padding:6px 14px; border-radius:20px; border:2px solid #27ae60; background:white; color:#27ae60; font-weight:bold; cursor:pointer; font-size:0.85rem;">지원</button>
                 </div>
             </div>
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:15px; margin-top:20px;">
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap:10px; margin-top:20px;">
                 <div class="stat-box">
                     <h3 id="stat-total-schedules">0</h3>
                     <p>총 출석 횟수<br><span style="font-size:0.7rem;opacity:0.7;">(주간 스케줄 + 쟁참여)</span></p>
                 </div>
                 <div class="stat-box">
                     <h3 id="stat-avg-rate">0%</h3>
-                    <p>평균 참여율<br><span style="font-size: 0.7rem; opacity: 0.7;">(총 출석 횟수 기준)</span></p>
+                    <p>평균 출석률<br><span style="font-size: 0.7rem; opacity: 0.7;">(총 출석 횟수 기준)</span></p>
                 </div>
             </div>
         </div>
@@ -229,13 +235,13 @@
                 <table id="stats-table">
                     <thead>
                         <tr>
-                            <th style="position: sticky; top: 0; z-index: 1;">순위</th>
+                            <th style="position: sticky; top: 0; z-index: 1; white-space: nowrap;">순위</th>
                             <th id="stats-th-name" onclick="toggleStatsSort('name')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">이름<span class="sort-arrow"></span></th>
-                            <th id="stats-th-server" onclick="toggleStatsSort('server')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">서버<span class="sort-arrow"></span></th>
-                            <th id="stats-th-serverTotal" onclick="toggleStatsSort('serverTotal')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">총횟수<span class="sort-arrow"></span></th>
+                            <th id="stats-th-rate" onclick="toggleStatsSort('rate')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">출석률<span class="sort-arrow"></span></th>
                             <th id="stats-th-present" onclick="toggleStatsSort('present')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">출석<span class="sort-arrow"></span></th>
                             <th id="stats-th-absent" onclick="toggleStatsSort('absent')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">불참<span class="sort-arrow"></span></th>
-                            <th id="stats-th-rate" onclick="toggleStatsSort('rate')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">참여율<span class="sort-arrow"></span></th>
+                            <th id="stats-th-serverTotal" onclick="toggleStatsSort('serverTotal')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">총횟수<span class="sort-arrow"></span></th>
+                            <th id="stats-th-server" onclick="toggleStatsSort('server')" style="position:sticky;top:0;z-index:1;cursor:pointer;user-select:none;white-space:nowrap;">서버<span class="sort-arrow"></span></th>
                         </tr>
                     </thead>
                     <tbody id="stats-tbody"></tbody>
@@ -251,7 +257,7 @@
         <div class="card">
             <h2>📅 주간 보스 스케줄</h2>
             <p style="color: #7f8c8d; margin-bottom: 20px;">
-                요일별 보스 일정을 확인합니다.
+                요일별 보스 일정을 확인합니다.<span class="m-only"> 요일을 누르면 펼쳐져요.</span>
             </p>
             <div id="weekly-schedules-calendar"></div>
         </div>
@@ -509,7 +515,7 @@
         </div>
 
         <!-- 🔑 사이트 비밀번호 변경 -->
-        <div class="accordion-card" id="acc-password" style="border:2px solid #e67e22;">
+        <div class="accordion-card" id="acc-password">
             <div class="accordion-header" onclick="toggleAccordion('acc-password')">
                 <h2>🔑 사이트 입장 비밀번호 변경</h2>
                 <span class="accordion-arrow">▼</span>
@@ -536,7 +542,7 @@
         </div>
 
         <!-- 🔔 알림 소리 테스트 -->
-        <div class="accordion-card" id="acc-sound" style="border:2px solid #3498db;">
+        <div class="accordion-card" id="acc-sound">
             <div class="accordion-header" onclick="toggleAccordion('acc-sound')">
                 <h2>🔔 알림 소리 테스트</h2>
                 <span class="accordion-arrow">▼</span>
@@ -548,7 +554,7 @@
         </div>
 
         <!-- 🧪 테스트 모드 -->
-        <div class="accordion-card" id="acc-testmode" style="border:2px solid #9b59b6;">
+        <div class="accordion-card" id="acc-testmode">
             <div class="accordion-header" onclick="toggleAccordion('acc-testmode')">
                 <h2>🧪 테스트 모드</h2>
                 <span class="accordion-arrow">▼</span>
@@ -944,9 +950,9 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 })();
 </script>
-<script src="config.js?v=2027.01.01-11"></script>
-<script src="app.js?v=2027.01.01-11"></script>
-<script src="settlement.js?v=2027.01.01-11"></script>
+<script src="config.js?v=2027.01.02-1"></script>
+<script src="app.js?v=2027.01.02-1"></script>
+<script src="settlement.js?v=2027.01.02-1"></script>
 
 
 </body>
