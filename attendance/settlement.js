@@ -1605,7 +1605,7 @@ function renderStorage() {
         : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('판매완료 (정산 대기)', state.storage.filter(i => i.sold && !i.settledId).length + '개', '#eef2f3', '#7f8c8d')}</div>`
           + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('현재 정산해야 할 다이아', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '판매가 끝났고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>`;      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
 
-    const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. <b>누구나</b> 원하는 금액을 적어 입찰할 수 있고, 낙찰은 관리자가 확정합니다.</div>' : '';
+    const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 <b>아이템을 누르면 선택</b>돼요. 다 고른 뒤 아래에 뜨는 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. <b>누구나</b> 원하는 금액을 적어 입찰할 수 있고, 낙찰은 관리자가 확정합니다.</div>' : '';
 
     if (!list.length) { box.innerHTML = head + bidHint + '<p style="color:#95a5a6; text-align:center; padding:14px; margin:0; font-size:0.88rem;">조건에 맞는 아이템이 없습니다.</p>'; return; }
     const dupKey = (x) => [String(x.itemName || '').replace(/\s+/g, ''), String(x.winnerId !== undefined && x.winnerId !== null ? x.winnerId : x.winner), x.date, x.bossName, x.bossVariant || ''].join('|');
@@ -1620,7 +1620,7 @@ function renderStorage() {
         if (mg && !sold) btns.push(actBtn('🗑️', `Settle.deleteStorage('${k}')`, '#e74c3c'));
         if (mg && sold && !it.settledId) btns.push(actBtn('↩️ 판매 취소', `Settle.unsell('${k}')`, '#7f8c8d'));
         return `
-        <div data-st-card="${esc(k)}" style="border:2px solid ${sold ? '#a9dfbf' : '#e0e0e0'}; border-radius:8px; padding:10px 12px; margin-bottom:8px; background:${sold ? '#f0fff4' : 'white'};">
+        <div data-st-card="${esc(k)}"${sold ? '' : ` class="bid-card${state.bidSel.has(k) ? ' bid-on' : ''}" onclick="Settle.bidCardTap(event, '${k}')"`} style="border:2px solid ${sold ? '#a9dfbf' : '#e0e0e0'}; border-radius:8px; padding:10px 12px; margin-bottom:8px; background:${sold ? '#f0fff4' : 'white'};">
             <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                 <div style="flex:1; min-width:150px;">
                     <div style="font-weight:bold; color:#2c3e50;">${sold ? '' : bidCheckbox(k)}${esc(it.itemName)} ${sold ? badge(it.settledId ? '정산완료' : '판매완료', it.settledId ? '#16a085' : '#27ae60') : (mg ? '' : badge('보관중', '#2980b9'))}</div>
@@ -1634,7 +1634,7 @@ function renderStorage() {
                     ${!sold ? bidHintHtml(it) : ''}
                     ${bidLineHtml(it)}
                 </div>
-                <div style="display:flex; gap:6px; align-items:center;">${btns.join('')}</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">${sold ? '' : bidPickBtn(k)}${btns.join('')}</div>
             </div>
         </div>`;
     };
@@ -2217,7 +2217,25 @@ function pendingBids() {                                       // 아직 판매�
     }));
     return out;
 }
-const bidCheckbox = (k) => `<input type="checkbox" ${state.bidSel.has(k) ? 'checked' : ''} onchange="Settle.toggleBidSel('${k}', this.checked)" title="입찰할 아이템 선택" style="${cbStyle} margin-right:8px; vertical-align:middle; accent-color:#e67e22;">`;
+const bidCheckbox = (k) => `<input type="checkbox" class="bid-cb" ${state.bidSel.has(k) ? 'checked' : ''} onchange="Settle.toggleBidSel('${k}', this.checked)" title="입찰할 아이템 선택">`;
+const bidPickBtn = (k) => `<button type="button" class="bid-pick" aria-pressed="${state.bidSel.has(k)}" onclick="Settle.bidPick('${k}')">${state.bidSel.has(k) ? '✓ 선택됨' : '🙋 입찰 선택'}</button>`;
+function bidPick(k) { toggleBidSel(k, !state.bidSel.has(k)); }
+function bidCardTap(ev, k) {                                   // 카드 아무 곳이나 눌러도 선택/해제 (버튼·체크 칸을 누르거나 글자를 드래그한 경우는 제외)
+    if (ev.target.closest('button, input, a, select, label, summary')) return;
+    const sel = window.getSelection && window.getSelection();
+    if (sel && String(sel).trim()) return;
+    bidPick(k);
+}
+function bidMarkCard(k) {                                      // 목록을 다시 그리지 않고 그 카드의 선택 표시만 바꿈 (스크롤이 움직이지 않게)
+    const on = state.bidSel.has(k);
+    document.querySelectorAll('[data-st-card]').forEach(c => {
+        if (c.dataset.stCard !== k) return;
+        c.classList.toggle('bid-on', on);
+        const cb = c.querySelector('.bid-cb'), bt = c.querySelector('.bid-pick');
+        if (cb) cb.checked = on;
+        if (bt) { bt.textContent = on ? '✓ 선택됨' : '🙋 입찰 선택'; bt.setAttribute('aria-pressed', on); }
+    });
+}
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function bidEligLoad(items) {                            // 입찰을 누르는 그 시점의 출석률 + 당일 아이템의 그 보스 시간 출석자를 새로 읽음
     await partLoad(true);
@@ -2271,7 +2289,7 @@ function renderBidBar() {                                      // 체크한 아�
         <span style="font-size:0.9rem;">🙋 선택 <b>${n}</b>개</span>
         <span style="display:flex; gap:6px;">${actBtn('🙋 입찰 신청', 'Settle.openBidModal()', '#e67e22')}${actBtn('선택 해제', 'Settle.clearBidSel()', '#7f8c8d')}</span></div>`;
 }
-function toggleBidSel(k, on) { if (on) state.bidSel.add(k); else state.bidSel.delete(k); renderBidBar(); }
+function toggleBidSel(k, on) { if (on) state.bidSel.add(k); else state.bidSel.delete(k); bidMarkCard(k); renderBidBar(); }
 function clearBidSel() { state.bidSel = new Set(); renderStorage(); }
 
 async function openBidModal(k, uid) {
@@ -6544,7 +6562,7 @@ window.Settle = {
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, pastCardToggle, pastPick, pastToggle, pastItems, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
-    calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
+    bidPick, bidCardTap, calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
     rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices

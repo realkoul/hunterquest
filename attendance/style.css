@@ -383,6 +383,12 @@
 .st-past-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 12px; border-top: 1px solid #f0f0f0; font-size: 0.86rem; color: #2c3e50; line-height: 1.5; }
 .st-past-row .n { flex: 1; min-width: 150px; } .st-past-row .amt { color: #16a085; } .st-past-row .bt { display: flex; gap: 5px; }
 .st-past-row button { padding: 6px 10px; border: 1px solid #bdc3c7; border-radius: 7px; background: white; color: #34495e; font-size: 0.78rem; font-weight: bold; cursor: pointer; }
+.bid-card { cursor: pointer; transition: background 0.12s, border-color 0.12s; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .bid-card:hover { border-color: #f0b27a !important; } }
+.bid-card.bid-on { background: #fff4e5 !important; border-color: #e67e22 !important; box-shadow: 0 0 0 1px #e67e22; }
+.bid-cb { width: 24px; height: 24px; margin: 0 9px 0 0; vertical-align: middle; cursor: pointer; accent-color: #e67e22; }
+.bid-pick { padding: 9px 14px; border: 2px solid #e67e22; border-radius: 9px; background: white; color: #d35400; font-size: 0.86rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
+.bid-pick[aria-pressed="true"] { background: #e67e22; color: white; }
 .bid-use { flex: none; padding: 6px 10px; border: 1px solid currentColor; border-radius: 14px; background: white; color: inherit; font-size: 0.76rem; font-weight: bold; cursor: pointer; }
 .bid-item { border: 1px solid #f0d9bd; border-radius: 10px; margin-top: 10px; overflow: hidden; background: white; } .bid-item .sub { font-size: 0.76rem; color: #7f8c8d; font-weight: normal; }
 .bid-item-h { padding: 9px 12px; background: #fff8ee; color: #2c3e50; line-height: 1.55; }
