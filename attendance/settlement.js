@@ -857,7 +857,7 @@ function adminRender() {
                 <option value="__new">➕ 새 분류 만들기…</option>
             </select></label>`;
     };
-    const priceInp = (n, i) => `<label style="display:flex; align-items:center; gap:4px; font-size:0.74rem; color:#7f8c8d;">💎 입찰가 <input type="number" min="1" max="${BID_MAX}" step="1" value="${priceOf(n) || ''}" placeholder="미정" onchange="Settle.adminSetPrice(${i}, this.value)" style="width:92px; margin:0; padding:3px 6px; border:1.5px solid ${priceOf(n) ? '#e67e22' : '#ddd'}; border-radius:6px; font-size:0.8rem; text-align:right;"> ${UNIT}</label>`;
+    const priceInp = (n, i) => `<label style="display:flex; align-items:center; gap:4px; font-size:0.74rem; color:#7f8c8d;">💎 기준가 <input type="number" min="1" max="${BID_MAX}" step="1" value="${priceOf(n) || ''}" placeholder="미정" onchange="Settle.adminSetPrice(${i}, this.value)" style="width:92px; margin:0; padding:3px 6px; border:1.5px solid ${priceOf(n) ? '#e67e22' : '#ddd'}; border-radius:6px; font-size:0.8rem; text-align:right;"> ${UNIT}</label>`;
     const itemRow = (n, i) => `<div style="padding:7px 10px; border-bottom:1px solid #f3f3f3;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="color:#2c3e50; word-break:break-all; flex:1; min-width:0;">${esc(n)}</span>${actBtn('✕', `Settle.adminDeleteItem(${i})`, '#e74c3c')}</div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">${tagSel('type', '종류', n, i)}${tagSel('job', '직업', n, i)}${priceInp(n, i)}</div>
@@ -871,11 +871,11 @@ function adminRender() {
             <div style="font-size:0.75rem; color:#95a5a6; margin-top:2px;">나오는 시간: ${esc(days)}</div>
         </div>
         <div style="font-size:0.85rem; font-weight:bold; color:#555; margin-bottom:2px;">아이템 ${a.items.length}개</div>
-        <div style="font-size:0.74rem; color:#95a5a6; margin-bottom:4px; line-height:1.5;">🏷️ 아이템마다 종류·직업을 정하면 보관함에서 그 분류로 걸러 볼 수 있습니다. 정하지 않으면 이름의 키워드로 자동 분류합니다.<br>💎 <b>입찰가</b>를 정해 두면 길드원이 입찰 신청할 때 그 가격으로 신청되고, 낙찰 확정 시 낙찰가가 됩니다. 비워 두면 "미정"으로 표시되고 확정할 때 직접 입력합니다. (같은 이름의 아이템은 어느 보스에서든 같은 입찰가)</div>
+        <div style="font-size:0.74rem; color:#95a5a6; margin-bottom:4px; line-height:1.5;">🏷️ 아이템마다 종류·직업을 정하면 보관함에서 그 분류로 걸러 볼 수 있습니다. 정하지 않으면 이름의 키워드로 자동 분류합니다.<br>💎 <b>기준가</b>는 입찰할 때 참고로 보여주는 금액입니다. 입찰은 각자 금액을 적어 신청하고, 낙찰가는 낙찰된 사람이 적은 금액이 됩니다. 비워 두면 표시하지 않습니다. (같은 이름의 아이템은 어느 보스에서든 같은 기준가)</div>
         <div style="border:1px solid #eee; border-radius:8px; margin-bottom:10px; max-height:260px; overflow-y:auto;">
             ${a.items.length ? a.items.map((n, i) => itemRow(n, i)).join('') : '<div style="padding:12px; color:#95a5a6; font-size:0.85rem; text-align:center;">등록된 아이템이 없습니다.</div>'}
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:6px;"><span style="font-size:0.76rem; color:#7f8c8d; font-weight:bold;">추가할 아이템의 분류</span>${newSel('type', '종류')}${newSel('job', '직업')}<label style="display:flex; align-items:center; gap:4px; font-size:0.76rem; color:#7f8c8d;">💎 입찰가 <input type="number" id="settle-adm-new-price" min="1" max="${BID_MAX}" step="1" placeholder="미정" style="width:92px; margin:0; padding:3px 6px; border:1.5px solid #ddd; border-radius:6px; font-size:0.8rem; text-align:right;"> ${UNIT}</label></div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:6px;"><span style="font-size:0.76rem; color:#7f8c8d; font-weight:bold;">추가할 아이템의 분류</span>${newSel('type', '종류')}${newSel('job', '직업')}<label style="display:flex; align-items:center; gap:4px; font-size:0.76rem; color:#7f8c8d;">💎 기준가 <input type="number" id="settle-adm-new-price" min="1" max="${BID_MAX}" step="1" placeholder="미정" style="width:92px; margin:0; padding:3px 6px; border:1.5px solid #ddd; border-radius:6px; font-size:0.8rem; text-align:right;"> ${UNIT}</label></div>
         <textarea id="settle-adm-input" rows="3" placeholder="추가할 아이템 이름 (여러 개는 줄바꿈으로 구분)" style="width:100%; margin:0 0 8px; padding:9px; border:2px solid #ddd; border-radius:7px; font-size:0.92rem; box-sizing:border-box;"></textarea>
         <button class="btn btn-primary" onclick="Settle.adminAddItems()" style="width:100%;">➕ 아이템 추가</button>
         ${a.slot.length ? `
@@ -908,7 +908,7 @@ async function adminAddItems() {
     if (!raw.length) { alert('추가할 아이템 이름을 입력하세요.'); return; }
     const pr = ($('settle-adm-new-price') || {}).value;
     const newPrice = (pr === undefined || String(pr).trim() === '') ? 0 : Number(pr);
-    if (newPrice && (!Number.isInteger(newPrice) || newPrice < 1 || newPrice > BID_MAX)) { alert('입찰가는 1 이상의 정수(' + UNIT + ')로 입력하세요. 비우면 "미정"입니다.'); return; }
+    if (newPrice && (!Number.isInteger(newPrice) || newPrice < 1 || newPrice > BID_MAX)) { alert('기준가는 1 이상의 정수(' + UNIT + ')로 입력하세요. 비우면 "미정"입니다.'); return; }
     if (!(await requireAdmin())) return;
     const list = a.items.slice(), newNames = [];
     raw.forEach(n => { if (!list.includes(n)) { list.push(n); newNames.push(n); } });
@@ -959,7 +959,7 @@ async function adminSetPrice(i, v) {
     let price = 0;
     if (raw !== '') {
         price = Number(raw);
-        if (!Number.isInteger(price) || price < 1 || price > BID_MAX) { alert('입찰가는 1 이상의 정수(' + UNIT + ')로 입력하세요. 비우면 "미정"이 됩니다.'); adminRender(); return; }
+        if (!Number.isInteger(price) || price < 1 || price > BID_MAX) { alert('기준가는 1 이상의 정수(' + UNIT + ')로 입력하세요. 비우면 "미정"이 됩니다.'); adminRender(); return; }
     }
     await priceSet([name], price);
 }
@@ -1434,6 +1434,13 @@ function ensureItemPrices() {                                                   
         if (state.adm) adminRender();
     });
 }
+// 같은 이름의 아이템이 가장 최근에 팔린 금액 → { price, at } (없으면 null). 낙찰자는 알려주지 않음
+function lastSaleOf(name) {
+    const k = tagKey(name); let best = null;
+    state.storage.forEach(i => { if (i.sold && Number(i.bidPrice) > 0 && tagKey(i.itemName) === k && (!best || String(soldDay(i)) > String(soldDay(best)))) best = i; });
+    return best ? { price: Number(best.bidPrice), at: soldDay(best) } : null;
+}
+const lastSaleHtml = (name) => { const l = lastSaleOf(name); return l ? `📌 지난 판매 금액 <b>${fmt(l.price)} ${UNIT}</b> <span style="font-weight:normal; color:#95a5a6;">(${dayLab(l.at)})</span>` : ''; };
 const priceOf = (name) => { const t = state.itemPrices[tagKey(name)]; return t ? t.price : 0; };
 let catRulesOn = false;
 function ensureCatRules() {
@@ -1559,7 +1566,7 @@ function renderStorage() {
     renderBidBar(); renderBidAdmin();
     acts.innerHTML = (isAdmin ? actBtn('👤 담당자 설정', 'Settle.openManagers()', '#8e44ad') + actBtn('🏷️ 분류 설정', 'Settle.openCatSettings()', '#8e44ad') : '')
                    + (mg ? actBtn('💰 입찰/판매', 'Settle.openAuction()', '#e67e22') : '')
-                   + (isAdmin ? actBtn('🙋 입찰 신청' + (pendingBids().length ? ' (' + pendingBids().length + ')' : ''), 'Settle.openBidAdmin()', '#e67e22') : '');
+                   + (isAdmin ? actBtn('🙋 입찰 신청' + (pendingBids().length ? ' (' + pendingBids().length + ')' : ''), 'Settle.bidAdminToggle()', '#e67e22') : '');
     fil.innerHTML =
         '<div class="st-fil"><span class="lb">상태</span>' + chip('전체', state.stFilter === 'all', '#5D6D7E', "Settle.setStorageFilter('all')")
         + chip('보관중', state.stFilter === 'pending', '#e67e22', "Settle.setStorageFilter('pending')")
@@ -1598,7 +1605,7 @@ function renderStorage() {
         : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('판매완료 (정산 대기)', state.storage.filter(i => i.sold && !i.settledId).length + '개', '#eef2f3', '#7f8c8d')}</div>`
           + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('현재 정산해야 할 다이아', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '판매가 끝났고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>`;      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
 
-    const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. 입찰가는 관리자가 정해 둔 가격이고, 낙찰은 관리자가 확정합니다.</div>' : '';
+    const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. <b>누구나</b> 원하는 금액을 적어 입찰할 수 있고, 낙찰은 관리자가 확정합니다.</div>' : '';
 
     if (!list.length) { box.innerHTML = head + bidHint + '<p style="color:#95a5a6; text-align:center; padding:14px; margin:0; font-size:0.88rem;">조건에 맞는 아이템이 없습니다.</p>'; return; }
     const dupKey = (x) => [String(x.itemName || '').replace(/\s+/g, ''), String(x.winnerId !== undefined && x.winnerId !== null ? x.winnerId : x.winner), x.date, x.bossName, x.bossVariant || ''].join('|');
@@ -1622,7 +1629,8 @@ function renderStorage() {
                     ${mg ? `<div style="font-size:0.8rem; color:#666;">획득: <b>${esc(it.winner)}</b>${sold && mg ? ` → 낙찰: <b>${esc(it.buyer)}</b> <span style="color:#2980b9; font-weight:bold;">${fmt(it.bidPrice)} ${UNIT}</span>` : ''}</div>` : ''}
                     ${sold && (it.settledId || (mg && it.soldAt)) ? `<div style="font-size:0.78rem; color:#7f8c8d;">${mg && it.soldAt ? '💰 ' + dayLab(it.soldAt) + ' 판매' : ''}${it.settledId ? (mg && it.soldAt ? ' → ' : '') + '<b style="color:#16a085;">📊 ' + dayLab(settledDay(it)) + ' 정산</b>' : ''}</div>` : ''}
                     ${mg && dupMap[dupKey(it)] > 1 ? `<div style="font-size:0.78rem; color:#c0392b; font-weight:bold;">⚠️ 같은 아이템이 ${dupMap[dupKey(it)]}건 기록돼 있어요${sold ? '' : ' — 중복이면 하나를 삭제하세요'}</div>` : ''}
-                    ${!sold && priceOf(it.itemName) ? `<div style="font-size:0.8rem; color:#e67e22; font-weight:bold;">💎 입찰가 ${fmt(priceOf(it.itemName))} ${UNIT}</div>` : ''}
+                    ${!sold && lastSaleOf(it.itemName) ? `<div style="font-size:0.8rem; color:#2471a3;">${lastSaleHtml(it.itemName)}</div>` : ''}
+                    ${!sold && priceOf(it.itemName) ? `<div style="font-size:0.8rem; color:#e67e22; font-weight:bold;">💎 기준가 ${fmt(priceOf(it.itemName))} ${UNIT}</div>` : ''}
                     ${!sold ? bidHintHtml(it) : ''}
                     ${bidLineHtml(it)}
                 </div>
@@ -2150,7 +2158,7 @@ async function backupNowRequest() {
 // 🙋 입찰 신청 — 길드원이 보관함 아이템에 입찰을 신청하고, 관리자가 출석률 등을 보고 낙찰자를 확정
 //   · 입찰 자격: 1순위 = 아이템이 나온 당일, 그 보스 시간(날짜_일정번호 출석 기록)에 출석한 사람만 / 2순위 = 당일이 지났거나 당일 출석자가 없으면, 입찰을 누르는 시점의 출석률이 기준(기본 50%) 이상인 사람
 //     (UI에서 확인하는 규칙이며, 신청 기록에 priority·rate 를 남김. 기준은 hunter_config/bidRule = { minRate })
-//   · 입찰가는 길드원이 입력하지 않고, 관리자가 아이템 설정에서 아이템 이름별로 정해 둔 값(hunter_config/itemPrices)을 씁니다.
+//   · 누구나 금액을 직접 적어 입찰하고, 낙찰가는 그 금액이 됨. 관리자가 아이템 설정에서 정해 둔 값은 참고용 기준가 — 아이템 이름별로 정해 둔 값(hunter_config/itemPrices)을 씁니다.
 //   · 순서는 이번 주 출석률이 높은 순 (같으면 먼저 신청한 순). 출석률은 통계 탭과 같은 값
 //   boss_bids/{사용자ID}/{아이템ID} = { itemId, itemName, bossName, date, userId, name, amount(신청 당시 입찰가·선택), createdAt, updatedAt }
 //   · 일반 사용자는 내 캐릭터의 노드만 구독합니다 (다른 사람의 입찰가는 내려받지 않음). 관리자는 전체를 구독합니다.
@@ -2225,30 +2233,29 @@ async function bidEligLoad(items) {                            // 입찰을 누�
     }));
     state.bidElig = { att: att, today: today, at: Date.now() };
 }
-function bidEligOf(it, user) {                                 // → { ok, priority, label, reason, rate }
+function bidEligOf(it, user) {                                 // → { priority, label, rate } — 누구나 신청할 수 있고, 여기서는 순위(1·2·3)만 정함
     const today = ymdOf(nowD()), key = it && it.bossId ? it.date + '_' + it.bossId : '', set = state.bidElig.att[key];
     if (it && it.date === today && it.bossId && set && set.size) {                                         // 당일 아이템: 그 보스 시간 출석자가 1순위
-        if (set.has(Number(user.id))) return { ok: true, priority: 1, label: '1순위 · 오늘 이 보스 시간에 출석', rate: rateOf(user.id).rate };
-        return { ok: false, reason: '오늘 나온 아이템이라, 그 보스 시간에 출석한 사람(1순위)만 입찰할 수 있어요.' };
+        if (set.has(Number(user.id))) return { priority: 1, label: '1순위 · 오늘 이 보스 시간에 출석', rate: rateOf(user.id).rate };
     }
-    const r = rateOf(user.id), min = state.bidRule.minRate;                                                // 당일이 지났거나 당일 출석자가 없으면 2순위: 지금 출석률이 기준 이상
-    if (!r.loaded) return { ok: false, reason: '출석률을 불러오지 못했어요. 잠시 뒤에 다시 시도해 주세요.' };
-    if (r.raw >= min) return { ok: true, priority: 2, label: '2순위 · 출석률 ' + r.rate + '%', rate: r.rate };
-    return { ok: false, reason: '출석률 ' + r.rate + '%라서 입찰할 수 없어요. (출석률 ' + (Math.round(min * 10) / 10) + '% 이상만 가능)', rate: r.rate };
+    const r = rateOf(user.id), min = state.bidRule.minRate;                                                // 그 외에는 지금 출석률이 기준 이상이면 2순위, 미만이면 3순위
+    if (!r.loaded) return { priority: 0, label: '순위는 관리자 화면에서 출석률로 정해져요', rate: 0 };      // 출석률을 못 읽어도 신청은 됨
+    if (r.raw >= min) return { priority: 2, label: '2순위 · 출석률 ' + r.rate + '%', rate: r.rate };
+    return { priority: 3, label: '3순위 · 출석률 ' + r.rate + '% (기준 ' + (Math.round(min * 10) / 10) + '% 미만)', rate: r.rate };
 }
-function bidHintHtml(it) {                                     // 카드에 붙는 한 줄: 이 아이템의 입찰 자격
-    const today = ymdOf(nowD());
-    return `<div style="font-size:0.74rem; color:#7f8c8d; margin-top:2px;">🎯 ${it.date === today && it.bossId ? '오늘 나온 아이템 — 그 보스 시간에 출석한 사람이 먼저(1순위)' : '출석률 ' + (Math.round(state.bidRule.minRate * 10) / 10) + '% 이상이면 입찰 가능(2순위)'}</div>`;
+function bidHintHtml(it) {                                     // 카드에 붙는 한 줄: 입찰 순위 안내
+    const today = ymdOf(nowD()), m = Math.round(state.bidRule.minRate * 10) / 10;
+    return `<div style="font-size:0.74rem; color:#7f8c8d; margin-top:2px;">🎯 누구나 입찰 가능 · ${it.date === today && it.bossId ? '오늘 그 보스 시간 출석자가 1순위' : '출석률 ' + m + '% 이상이 먼저(2순위)'}</div>`;
 }
 
 function bidLineHtml(it) {                                     // 카드에 붙는 "내 입찰" 줄
     const k = sid(it.id);
     return myBidsOfItem(it.id).map(b => {
         const st = bidStateOf(b, it);
-        const pr = priceOf(it.itemName) || Number(b.amount) || 0;
+        const pr = Number(b.amount) || 0;
         const tone = st === 'won' ? '#27ae60' : st === 'lost' ? '#95a5a6' : '#e67e22';
         const label = st === 'won' ? '🏆 낙찰 (낙찰가 ' + fmt(it.bidPrice) + ' ' + UNIT + ')' : st === 'lost' ? '낙찰 실패' : '⏳ 대기 중 · 관리자 확정 전';
-        const btns = st === 'pending' ? actBtn('신청 취소', `Settle.cancelMyBid('${k}', ${Number(b.userId)})`, '#7f8c8d') : '';
+        const btns = st === 'pending' ? actBtn('✏️ 금액 수정', `Settle.openBidModal('${k}', ${Number(b.userId)})`, '#2980b9') + actBtn('신청 취소', `Settle.cancelMyBid('${k}', ${Number(b.userId)})`, '#7f8c8d') : '';
         return `<div style="margin-top:6px; padding:6px 8px; background:#fff8e6; border:1px solid #ffe0a3; border-radius:6px; font-size:0.8rem; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
             <span>🙋 내 입찰 <b>${esc(b.name)}</b>${st === 'pending' && pr ? ' · 입찰가 <b style="color:#2980b9;">' + fmt(pr) + ' ' + UNIT + '</b>' : ''} · <b style="color:${tone};">${label}</b></span><span style="display:flex; gap:4px;">${btns}</span></div>`;
     }).join('');
@@ -2276,24 +2283,25 @@ async function openBidModal(k, uid) {
     const who = (uid !== undefined && uid !== null) ? mine.filter(u => Number(u.id) === Number(uid)) : mine;
     if (!who.length) { alert('이 입찰의 캐릭터가 내 이름에 등록되어 있지 않습니다.'); return; }
     ensureBidRule();
-    showModal('<div style="padding:26px 8px; text-align:center; color:#7f8c8d; font-size:0.9rem;">⏳ 입찰 자격(출석)을 확인하는 중…</div>');
+    showModal('<div style="padding:26px 8px; text-align:center; color:#7f8c8d; font-size:0.9rem;">⏳ 출석률과 지난 판매 금액을 확인하는 중…</div>');
     try { await bidEligLoad(items); } catch (e) { state.bidElig = { att: {}, today: ymdOf(nowD()), at: 0 }; }
     const lab = 'font-size:0.85rem; font-weight:bold; color:#555; display:block; margin:12px 0 4px;';
     showModal(`
         <h3 style="margin:0 0 6px; color:#2c3e50;">🙋 입찰 신청</h3>
-        <p style="font-size:0.8rem; color:#7f8c8d; margin:0; line-height:1.55;">아래 아이템에 입찰을 신청합니다. 입찰가는 <b>관리자가 정해 둔 가격</b>이고, 낙찰자는 <b>관리자가 출석률 등을 보고 확정</b>합니다. 확정 전에는 카드에서 신청을 취소할 수 있어요.<br>입찰 자격: 아이템이 나온 <b>당일</b>에는 그 보스 시간에 출석한 사람(<b>1순위</b>)만, 당일이 지나면 <b>출석률 ${Math.round(state.bidRule.minRate * 10) / 10}% 이상</b>인 사람(<b>2순위</b>)이 누를 수 있어요.</p>
+        <p style="font-size:0.8rem; color:#7f8c8d; margin:0; line-height:1.55;"><b>누구나</b> 원하는 금액을 적어 입찰할 수 있어요. 내가 적은 금액은 <b>관리자만</b> 볼 수 있고, 낙찰은 관리자가 순위와 금액을 보고 확정합니다. 확정 전에는 금액을 고치거나 취소할 수 있어요.</p>
         <label style="${lab}">입찰 캐릭터</label>
         ${who.length > 1
             ? `<select id="settle-bid-char" onchange="Settle.bidCharChange()" style="${inputStyle}">${who.map(u => `<option value="${Number(u.id)}">${esc(u.name)}</option>`).join('')}</select>`
             : `<input type="hidden" id="settle-bid-char" value="${Number(who[0].id)}"><div style="font-weight:bold;">${esc(who[0].name)}${serverBadge(who[0].server)}</div>`}
         <div id="settle-bid-rows">
-            ${items.map(it => { const pr = priceOf(it.itemName); return `<div data-bk="${esc(sid(it.id))}" style="border:1px solid #eee; border-radius:8px; padding:8px 10px; margin-top:8px;">
-                <div style="font-weight:bold; color:#2c3e50;">${esc(it.itemName)}</div>
+            ${items.map(it => { const pr = priceOf(it.itemName), ls = lastSaleOf(it.itemName), kk = esc(sid(it.id)); const use = (v, t) => `<button type="button" class="bid-use" onclick="Settle.bidUse('${kk}', ${v})">${t}</button>`; return `<div data-bk="${kk}" style="border:1px solid #e5e8ea; border-radius:8px; padding:10px 12px; margin-top:8px;">
+                <div style="display:flex; justify-content:space-between; gap:8px;"><b style="color:#2c3e50;">${esc(it.itemName)}</b><span class="settle-bid-done" style="color:#27ae60; font-weight:bold; font-size:0.78rem; text-align:right;"></span></div>
                 ${canManage() ? `<div style="font-size:0.76rem; color:#7f8c8d;">📅 ${esc(it.date)} ⚔️ ${esc(it.bossName)}</div>` : (it.bossServer ? `<div style="margin-top:2px;">${serverBadge(it.bossServer)}</div>` : '')}
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; font-size:0.85rem;">
-                    <span>${pr ? '💎 입찰가 <b style="color:#e67e22;">' + fmt(pr) + ' ' + UNIT + '</b>' : '<span style="color:#95a5a6;">입찰가 미정 (확정할 때 관리자가 정합니다)</span>'}</span>
-                    <span class="settle-bid-done" style="color:#27ae60; font-weight:bold; font-size:0.8rem;"></span></div>
-                <div class="settle-bid-elig" style="font-size:0.78rem; margin-top:4px; line-height:1.5;"></div>
+                <div style="margin-top:7px; padding:8px 10px; border-radius:7px; background:#eef6fc; font-size:0.86rem; color:#2471a3; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;"><span>${ls ? lastSaleHtml(it.itemName) : '📌 아직 판매된 적이 없는 아이템이에요'}</span>${ls ? use(ls.price, '이 금액 넣기') : ''}</div>
+                ${pr ? `<div style="margin-top:5px; padding:0 10px; font-size:0.8rem; color:#d35400; display:flex; justify-content:space-between; align-items:center; gap:6px;"><span>💎 관리자 기준가 ${fmt(pr)} ${UNIT}</span>${use(pr, '이 금액 넣기')}</div>` : ''}
+                <label style="display:flex; align-items:center; gap:8px; margin:9px 0 0; font-size:0.86rem; font-weight:bold; color:#555;"><span style="flex:none;">내 입찰 금액</span>
+                    <input type="number" class="settle-bid-amt" inputmode="numeric" min="1" max="${BID_MAX}" step="1" placeholder="금액 입력" oninput="Settle.bidSum()" style="flex:1; min-width:0; margin:0; padding:9px 10px; border:2px solid #e67e22; border-radius:7px; font-size:1rem; font-weight:bold; text-align:right; box-sizing:border-box;"><span style="flex:none;">${UNIT}</span></label>
+                <div class="settle-bid-elig" style="font-size:0.78rem; margin-top:6px; color:#1e8449; font-weight:bold;"></div>
             </div>`; }).join('')}
         </div>
         <div id="settle-bid-sum" style="margin-top:10px; font-size:0.82rem; color:#555; line-height:1.5;"></div>
@@ -2303,63 +2311,78 @@ async function openBidModal(k, uid) {
         </div>`);
     bidCharChange();
 }
-function bidCharChange() {                                     // 캐릭터를 바꾸면 그 캐릭터의 입찰 자격·이미 신청한 아이템을 표시하고 합계를 다시 계산
+function bidCharChange() {                                     // 캐릭터를 바꾸면 그 캐릭터의 순위와, 이미 신청했다면 그때 적은 금액을 보여줌
     const sel = $('settle-bid-char');
     if (!sel) return;
     const me = myUsers().find(u => Number(u.id) === Number(sel.value));
-    let n = 0, total = 0, unpriced = 0, done = 0, blocked = 0;
     document.querySelectorAll('#settle-bid-rows [data-bk]').forEach(row => {
-        const it = stById(row.dataset.bk), b = it ? (state.bids[String(sel.value)] || {})[String(it.id)] : null;
-        const el = (it && me) ? bidEligOf(it, me) : { ok: false, reason: '' }, line = row.querySelector('.settle-bid-elig');
-        row.dataset.done = b ? '1' : '';
-        row.dataset.ok = (!b && el.ok) ? '1' : '';
-        row.querySelector('.settle-bid-done').textContent = b ? '✓ 이미 신청함' : '';
-        if (line) line.innerHTML = b ? '' : (el.ok ? '<span style="color:#1e8449; font-weight:bold;">✅ ' + esc(el.label) + '</span>' : '<span style="color:#c0392b; font-weight:bold;">⛔ ' + esc(el.reason) + '</span>');
-        if (b) { done++; return; }
-        if (!el.ok) { blocked++; return; }
-        n++;
-        const pr = it ? priceOf(it.itemName) : 0;
-        if (pr) total += pr; else unpriced++;
+        const it = stById(row.dataset.bk), b = it ? (state.bids[String(sel.value)] || {})[String(it.id)] : null, el = (it && me) ? bidEligOf(it, me) : null;
+        const inp = row.querySelector('.settle-bid-amt'), old = b ? Number(b.amount) || 0 : 0;
+        if (b || row.dataset.done) inp.value = old || '';                     // 새로 신청하는 아이템에 적어 둔 금액은 캐릭터를 바꿔도 유지
+        row.dataset.done = b ? '1' : ''; row.dataset.old = old || '';
+        row.querySelector('.settle-bid-done').textContent = b ? '✓ 이미 신청함 · 금액을 고치면 수정돼요' : '';
+        row.querySelector('.settle-bid-elig').textContent = el ? '✅ ' + el.label : '';
     });
-    const sum = $('settle-bid-sum'), btn = $('settle-bid-submit');
-    if (btn) { btn.disabled = n === 0; btn.style.opacity = n === 0 ? '0.45' : ''; }
-    if (sum) sum.innerHTML = n ? '이번에 신청할 아이템 <b>' + n + '개</b>' + (total ? ' · 입찰가 합계 <b style="color:#e67e22;">' + fmt(total) + ' ' + UNIT + '</b>' : '') + (unpriced ? ' <span style="color:#95a5a6;">(입찰가 미정 ' + unpriced + '개 제외)</span>' : '') + (done ? ' <span style="color:#27ae60;">· 이미 신청한 ' + done + '개는 제외</span>' : '') + (blocked ? ' <span style="color:#c0392b;">· 자격이 없는 ' + blocked + '개는 제외</span>' : '')
-        : (blocked && !done ? '<span style="color:#c0392b;">이 캐릭터는 선택한 아이템에 입찰할 자격이 없습니다.</span>' : (blocked ? '<span style="color:#c0392b;">신청할 수 있는 아이템이 없습니다. (자격이 없는 ' + blocked + '개 · 이미 신청한 ' + done + '개)</span>' : '<span style="color:#27ae60;">선택한 아이템은 모두 이미 신청했습니다.</span>'));
+    bidSum();
 }
+function bidUse(k, v) {                                        // [이 금액 넣기]
+    const row = Array.from(document.querySelectorAll('#settle-bid-rows [data-bk]')).find(r => r.dataset.bk === k);
+    if (row) { row.querySelector('.settle-bid-amt').value = v; bidSum(); }
+}
+function bidRows() {                                           // 입력칸 읽기: 새로 신청하거나 금액이 바뀐 줄만 골라냄
+    return Array.from(document.querySelectorAll('#settle-bid-rows [data-bk]')).map(r => {
+        const raw = r.querySelector('.settle-bid-amt').value.trim(), n = Number(raw), done = !!r.dataset.done;
+        return { k: r.dataset.bk, done: done, raw: raw, amount: n, valid: raw !== '' && Number.isInteger(n) && n >= 1 && n <= BID_MAX, same: done && raw === String(r.dataset.old || ''), row: r };
+    });
+}
+function bidSum() {
+    const todo = bidRows().filter(x => !x.same), okRows = todo.filter(x => x.valid), sum = $('settle-bid-sum'), btn = $('settle-bid-submit');
+    const nw = okRows.filter(x => !x.done).length, ed = okRows.length - nw, blank = todo.length - okRows.length;
+    if (btn) { btn.disabled = !okRows.length; btn.style.opacity = okRows.length ? '' : '0.45'; }
+    if (sum) sum.innerHTML = okRows.length ? [nw ? '새로 신청 <b>' + nw + '개</b>' : '', ed ? '금액 수정 <b>' + ed + '개</b>' : ''].filter(Boolean).join(' · ') + ' · 합계 <b style="color:#e67e22;">' + fmt(okRows.reduce((t, x) => t + x.amount, 0)) + ' ' + UNIT + '</b>' + (blank ? ' <span style="color:#c0392b;">· 금액을 안 적은 ' + blank + '개가 있어요</span>' : '')
+        : '<span style="color:#95a5a6;">' + (todo.length ? '입찰할 금액을 적어 주세요.' : '바뀐 금액이 없습니다.') + '</span>';
+}
+let bidBusy = false;
 async function submitBids() {
+    if (bidBusy) return;
     const sel = $('settle-bid-char');
     const me = sel ? myUsers().find(u => Number(u.id) === Number(sel.value)) : null;
     if (!me) { alert('입찰할 캐릭터를 선택하세요. (내 이름으로 등록한 캐릭터만 가능합니다)'); return; }
-    const keys = Array.from(document.querySelectorAll('#settle-bid-rows [data-bk]')).filter(r => !r.dataset.done).map(r => r.dataset.bk);
-    if (!keys.length) { alert('선택한 아이템은 모두 이미 신청했습니다.'); closeModal(); return; }
-    const fresh = [], skipped = [];
-    for (const k of keys) {
-        const it = await stFresh(k);
-        if (!it || it.sold) { skipped.push(it ? it.itemName : '(삭제된 아이템)'); continue; }
-        fresh.push(it);
+    const todo = bidRows().filter(x => !x.same), bad = todo.filter(x => !x.valid);
+    if (!todo.length) { alert('바뀐 금액이 없습니다.'); return; }
+    if (bad.length) {
+        alert('입찰 금액을 1 이상의 정수(' + UNIT + ')로 적어 주세요.\n\n· ' + bad.map(x => (stById(x.k) || {}).itemName || '').join('\n· '));
+        bad[0].row.querySelector('.settle-bid-amt').focus(); return;
     }
-    try { await bidEligLoad(fresh); } catch (e) { state.bidElig = { att: {}, today: ymdOf(nowD()), at: 0 }; }       // 누르는 지금 시점으로 자격을 다시 확인
-    const updates = {}, done = [], denied = [];
-    for (const it of fresh) {
-        if ((state.bids[String(me.id)] || {})[String(it.id)]) continue;                                      // 그 사이 이미 신청됨
-        const el = bidEligOf(it, me);
-        if (!el.ok) { denied.push(it.itemName + ' — ' + el.reason); continue; }
-        const pr = priceOf(it.itemName);
-        const rec = { itemId: String(it.id), itemName: it.itemName, bossName: it.bossName || '', date: it.date || '', userId: Number(me.id), name: me.name, createdAt: nowIso(), updatedAt: nowIso(), priority: el.priority, rate: el.rate };
-        if (pr) rec.amount = pr;                                                                              // 신청 당시 입찰가 (참고용)
-        updates['boss_bids/' + me.id + '/' + it.id] = rec;
-        done.push(sid(it.id));
-    }
-    if (!done.length) {
-        if (denied.length) { alert('입찰할 수 없습니다.\n\n⛔ ' + denied.join('\n⛔ ')); bidCharChange(); return; }
-        alert('입찰할 수 있는 아이템이 없습니다. 모두 이미 판매되었거나 삭제되었습니다.'); closeModal(); return;
-    }
-    try { await db.ref().update(updates); }
-    catch (err) { alert('❌ 입찰 신청 실패: ' + err.message); return; }
-    done.forEach(k => state.bidSel.delete(k));
-    closeModal();
-    renderStorage();
-    alert('✅ ' + done.length + '건 입찰 신청을 접수했습니다.\n관리자가 확정하면 결과가 아이템 카드에 표시됩니다.' + (denied.length ? '\n\n⛔ 자격이 없어 제외됨:\n' + denied.join('\n') : '') + (skipped.length ? '\n\n⚠️ 이미 판매되어 제외됨: ' + skipped.join(', ') : ''));
+    // 지난 판매 금액·기준가보다 10배 넘게 크면 0을 잘못 붙였을 수 있어 한 번 확인
+    const big = todo.filter(x => { const it = stById(x.k); if (!it) return false; const ref = Math.max((lastSaleOf(it.itemName) || { price: 0 }).price, priceOf(it.itemName)); return ref > 0 && x.amount >= ref * 10; });
+    if (big.length && !confirm('금액이 지난 판매 금액(또는 기준가)보다 10배 이상 큽니다. 맞나요?\n\n' + big.map(x => '· ' + stById(x.k).itemName + ' ' + fmt(x.amount) + ' ' + UNIT).join('\n'))) return;
+    bidBusy = true;
+    try {
+        const fresh = [], skipped = [];
+        for (const x of todo) {
+            const it = await stFresh(x.k);
+            if (!it || it.sold) { skipped.push(it ? it.itemName : '(삭제된 아이템)'); continue; }
+            fresh.push({ it: it, x: x });
+        }
+        if (!fresh.length) { alert('입찰할 수 있는 아이템이 없습니다. 모두 이미 판매되었거나 삭제되었습니다.'); closeModal(); return; }
+        try { await bidEligLoad(fresh.map(f => f.it)); } catch (e) { state.bidElig = { att: {}, today: ymdOf(nowD()), at: 0 }; }       // 누르는 지금 시점의 순위
+        const updates = {}; let nw = 0, ed = 0;
+        fresh.forEach(({ it, x }) => {
+            const el = bidEligOf(it, me), prev = (state.bids[String(me.id)] || {})[String(it.id)];
+            const rec = { itemId: String(it.id), itemName: it.itemName, bossName: it.bossName || '', date: it.date || '', userId: Number(me.id), name: me.name, amount: x.amount, createdAt: prev && prev.createdAt ? prev.createdAt : nowIso(), updatedAt: nowIso(), rate: el.rate };
+            const pri = prev && Number(prev.priority) ? (el.priority ? Math.min(Number(prev.priority), el.priority) : Number(prev.priority)) : el.priority;      // 금액만 고쳐도 먼저 받은 순위는 유지
+            if (pri) rec.priority = pri;
+            updates['boss_bids/' + me.id + '/' + it.id] = rec;
+            if (prev) ed++; else nw++;
+        });
+        try { await db.ref().update(updates); }
+        catch (err) { alert('❌ 입찰 신청 실패: ' + err.message); return; }
+        fresh.forEach(f => state.bidSel.delete(sid(f.it.id)));
+        closeModal();
+        renderStorage();
+        alert('✅ ' + [nw ? nw + '건 입찰 신청을 접수했습니다.' : '', ed ? ed + '건의 입찰 금액을 고쳤습니다.' : ''].filter(Boolean).join('\n') + '\n관리자가 확정하면 결과가 아이템 카드에 표시됩니다.' + (skipped.length ? '\n\n⚠️ 이미 판매되어 제외됨: ' + skipped.join(', ') : ''));
+    } finally { bidBusy = false; }
 }
 async function cancelMyBid(k, uid) {
     const it = stById(k);
@@ -2479,7 +2502,7 @@ function partFormHtml(pfx) {                                   // 출석률 설�
         <label style="${PART_LAB}">출석률에 넣을 보스</label>
         <div id="${pfx}-bosses" style="max-height:190px; overflow-y:auto; border:1px solid #eee; border-radius:8px; padding:2px 10px;">${gs.length ? gs.map(g => `<label style="display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #f3f3f3; font-size:0.88rem; cursor:pointer;"><input type="checkbox" data-pk="${esc(g.key)}" data-pn="${esc(g.name)}" ${ex[g.key] ? '' : 'checked'} style="${cbStyle}"> <span style="flex:1; min-width:0; word-break:break-all;">${esc(g.name)}</span></label>`).join('') : '<div style="padding:10px 0; color:#95a5a6; font-size:0.84rem;">등록된 보스가 없습니다.</div>'}</div>
         <div style="margin-top:6px;">${actBtn('모두 포함', `Settle.partBossAll('${pfx}')`, '#16a085')}</div>
-        <label style="${PART_LAB}">입찰 자격(2순위) 출석률 기준 (% 이상)</label>
+        <label style="${PART_LAB}">입찰 2순위 출석률 기준 (% 이상 2순위 · 미만 3순위)</label>
         <div style="font-size:0.74rem; color:#7f8c8d; line-height:1.5; margin-bottom:5px;">아이템 입찰은 <b>나온 당일에는 그 보스 시간에 출석한 사람(1순위)</b>만 누를 수 있고, <b>당일이 지나면(또는 당일 출석자가 없으면)</b> 입찰을 누르는 시점의 출석률이 이 기준 이상인 사람(2순위)이 누를 수 있습니다.</div>
         <input type="number" id="${pfx}-bidmin" min="0" max="100" step="1" value="${state.bidRule.minRate}" style="${inputStyle}">`;
 }
@@ -3450,6 +3473,18 @@ async function openBidAdmin(k) {
     const a = $('settle-bids-area'); if (a && a.scrollIntoView) a.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function closeBidAdmin() { state.bidAdmin = ''; renderBidAdmin(); }
+function bidAdminToggle() { if (state.bidAdmin === 'all' && areaOpen('settle-bids-area')) closeBidAdmin(); else openBidAdmin(); }
+// 입찰 순위: 저장된 1·2·3순위. 순위가 없는 신청은 지금 출석률로 2·3순위를 정함
+const bidPrio = (b, p) => Number(b.priority) || (p.loaded && p.raw >= state.bidRule.minRate ? 2 : 3);
+let bidSort = 'prio';
+function setBidSort(v) { bidSort = v; renderBidAdmin(); }
+function bidRank(bids) {
+    const t = (b) => String(b.updatedAt || b.createdAt || '');
+    return bids.map(b => { const p = rateOf(b.userId); return { b: b, p: p, pr: bidPrio(b, p), amt: Number(b.amount) || 0 }; }).sort((x, y) =>
+        bidSort === 'amt' ? y.amt - x.amt || x.pr - y.pr || y.p.raw - x.p.raw || t(x.b).localeCompare(t(y.b))
+        : bidSort === 'rate' ? x.pr - y.pr || y.p.raw - x.p.raw || y.amt - x.amt || t(x.b).localeCompare(t(y.b))
+        : x.pr - y.pr || y.amt - x.amt || y.p.raw - x.p.raw || t(x.b).localeCompare(t(y.b)));
+}
 function renderBidAdmin() {
     const box = $('settle-bids-area');
     if (!box) return;
@@ -3469,17 +3504,17 @@ function renderBidAdmin() {
             <span style="display:flex; gap:6px;">${actBtn('🔄', 'Settle.partRefresh()', '#d35400')}${actBtn('닫기', 'Settle.closeBidAdmin()', '#d35400')}</span>
         </div>
         <div style="padding:8px 12px 12px;">
-            <div style="font-size:0.76rem; color:#7f8c8d; margin:4px 0 4px; line-height:1.55;"><b>1순위(당일 그 보스 시간 출석자) → 2순위(출석률 ${Math.round(state.bidRule.minRate * 10) / 10}% 이상)</b> 순서이고, 같은 순위 안에서는 <b>이번 주 출석률이 높은 순</b>, 같으면 먼저 신청한 순서입니다. (출석률은 통계 탭과 같은 값)<br>출석 기준: ${state.partWeek ? esc(state.partWeek) : (state.partBusy ? '불러오는 중…' : '-')}${state.partAt ? ' · ' + when(new Date(state.partAt).toISOString()) + ' 기준' : ''}${Object.keys(partExcludeMap()).length ? '<br>출석률에서 제외한 보스: <b>' + esc(Object.keys(partExcludeMap()).map(k => partExcludeMap()[k]).join(', ')) + '</b>' + (state.part.configured ? '' : ' <span style="color:#95a5a6;">(기본값)</span>') : ''}</div>
-            <div style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.5;">[낙찰 확정]을 누르면 그 사람이 낙찰자로 기록되고 아이템이 판매완료가 되며, 낙찰가는 아이템에 정해 둔 입찰가가 됩니다. 이후 분배 정산 대상이 됩니다. 나머지 입찰은 낙찰 실패로 표시됩니다.</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0 8px;"><span style="font-size:0.78rem; font-weight:bold; color:#555;">정렬</span>${[['prio', '순위 → 금액'], ['rate', '순위 → 출석률'], ['amt', '금액 높은 순']].map(([v, t]) => `<button type="button" class="st-tab${bidSort === v ? ' on' : ''}" onclick="Settle.setBidSort('${v}')">${t}</button>`).join('')}</div>
+            <details style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.6;"><summary style="cursor:pointer;">순위 기준 보기</summary><b>1순위</b> 아이템이 나온 당일, 그 보스 시간에 출석한 사람 · <b>2순위</b> 출석률 ${Math.round(state.bidRule.minRate * 10) / 10}% 이상 · <b>3순위</b> 그 외 (신청한 때 기준)<br>조건이 같으면 먼저 신청(금액을 고쳤으면 고친 때)한 사람이 앞입니다.<br>출석 기준: ${state.partWeek ? esc(state.partWeek) : (state.partBusy ? '불러오는 중…' : '-')}${state.partAt ? ' · ' + when(new Date(state.partAt).toISOString()) + ' 기준' : ''}${Object.keys(partExcludeMap()).length ? '<br>출석률에서 제외한 보스: <b>' + esc(Object.keys(partExcludeMap()).map(k => partExcludeMap()[k]).join(', ')) + '</b>' + (state.part.configured ? '' : ' <span style="color:#95a5a6;">(기본값)</span>') : ''}<br>[낙찰 확정]을 누르면 <b>그 사람이 적은 금액</b>이 낙찰가가 되고 분배 누적금에 쌓입니다. 나머지 입찰은 낙찰 실패로 표시됩니다.</details>
             ${gl.length ? gl.map(g => {
-                const bs = g.bids.map(x => ({ b: x, p: rateOf(x.userId) })).sort((a, c) => (Number(a.b.priority) || 2) - (Number(c.b.priority) || 2) || c.p.raw - a.p.raw || String(a.b.createdAt || '').localeCompare(String(c.b.createdAt || '')));
-                const pr = priceOf(g.it.itemName) || 0;
-                return `<div style="border:1px solid #f0e0cc; border-radius:8px; padding:8px 10px; margin-top:8px;">
-                    <div style="font-weight:bold; color:#2c3e50;">${esc(g.it.itemName)} <span style="font-size:0.75rem; color:#7f8c8d; font-weight:normal;">입찰 ${bs.length}건</span> <span style="font-size:0.78rem; ${pr ? 'color:#e67e22; font-weight:bold;' : 'color:#c0392b;'}">${pr ? '💎 입찰가 ' + fmt(pr) + ' ' + UNIT : '입찰가 미정 (확정할 때 입력)'}</span></div>
-                    <div style="font-size:0.76rem; color:#7f8c8d;">📅 ${esc(g.it.date)} ⚔️ ${esc(g.it.bossName)} · 획득: ${esc(g.it.winner)}</div>
-                    ${bs.map((x, i) => { const b = x.b, p = x.p; return `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 0; border-top:1px dashed #eee; margin-top:6px;">
-                        <span style="font-size:0.88rem; line-height:1.5;">${i === 0 ? '🥇' : (i + 1) + '.'} <b>${esc(b.name)}</b>${serverBadge((userById(b.userId) || {}).server)}${p.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem; font-weight:bold;">지원조</span>' : ''} <span style="padding:1px 6px; border-radius:4px; font-size:0.7rem; font-weight:bold; ${(Number(b.priority) || 2) === 1 ? 'background:#fdebd0; color:#d35400;' : 'background:#eaeded; color:#566573;'}">${(Number(b.priority) || 2)}순위</span> <b style="color:#8e44ad;">출석률 ${p.loaded ? p.rate + '%' : '계산 중…'}</b>${i === 0 && bs.length > 1 && p.loaded && bs[1].p.raw === p.raw && (Number(bs[1].b.priority) || 2) === (Number(b.priority) || 2) ? ' <span style="font-size:0.72rem; color:#d35400;">(동률 · 먼저 신청한 순)</span>' : ''}<br><span style="font-size:0.74rem; color:#7f8c8d;">${p.loaded && !p.have ? '이번 주 출석 기록 없음 · ' : ''}신청 ${when(b.createdAt)}</span></span>
-                        <span style="display:flex; gap:4px;">${actBtn('🏆 낙찰 확정', `Settle.confirmBid('${sid(g.it.id)}', ${Number(b.userId)})`, '#27ae60')}${actBtn('🗑️', `Settle.deleteBid('${sid(g.it.id)}', ${Number(b.userId)})`, '#e74c3c')}</span></div>`; }).join('')}
+                const bs = bidRank(g.bids), pr = priceOf(g.it.itemName), ls = lastSaleHtml(g.it.itemName), top = Math.max.apply(null, bs.map(x => x.amt));
+                return `<div class="bid-item">
+                    <div class="bid-item-h"><div><b>${esc(g.it.itemName)}</b> <span class="sub">신청 ${bs.length}명</span></div><div class="sub">📅 ${esc(g.it.date)} ⚔️ ${esc(g.it.bossName)} · 획득: ${esc(g.it.winner)}</div>
+                        <div class="sub">${[top ? '최고 입찰가 <b style="color:#c0392b;">' + fmt(top) + '</b>' : '', ls ? '<span style="color:#2471a3;">' + ls + '</span>' : '', pr ? '💎 기준가 ' + fmt(pr) : ''].filter(Boolean).join(' · ')}</div></div>
+                    ${bs.map((x, i) => { const b = x.b, p = x.p; return `<div class="bid-row${i === 0 ? ' first' : ''}"><span class="no">${i + 1}위</span>
+                        <span class="who"><b>${esc(b.name)}</b>${serverBadge((userById(b.userId) || {}).server)}${p.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem; font-weight:bold;">지원조</span>' : ''} <span class="pr p${x.pr}">${x.pr}순위</span><br><span class="sub">출석률 ${p.loaded ? p.rate + '%' : '계산 중…'} · 신청 ${when(b.createdAt)}${b.updatedAt && b.updatedAt !== b.createdAt && Date.parse(b.updatedAt) - Date.parse(b.createdAt) > 60000 ? ' · 수정 ' + when(b.updatedAt) : ''}</span></span>
+                        <b class="amt">${x.amt ? fmt(x.amt) + (x.amt === top && bs.length > 1 ? ' <span class="top">최고</span>' : '') : '<span class="sub">금액 없음</span>'}</b>
+                        <span class="bt">${actBtn('🏆 낙찰 확정', `Settle.confirmBid('${sid(g.it.id)}', ${Number(b.userId)})`, '#27ae60')}${actBtn('🗑️', `Settle.deleteBid('${sid(g.it.id)}', ${Number(b.userId)})`, '#e74c3c')}</span></div>`; }).join('')}
                 </div>`;
             }).join('') : '<p style="color:#95a5a6; text-align:center; padding:14px; margin:0; font-size:0.88rem;">대기 중인 입찰 신청이 없습니다.</p>'}
         </div>
@@ -3492,9 +3527,9 @@ async function confirmBid(k, uid) {
     if (!it) { alert('아이템을 찾을 수 없습니다. (삭제되었을 수 있습니다)'); return; }
     const b = bidsOfItem(it.id).find(x => Number(x.userId) === Number(uid));
     if (!b) { alert('입찰 신청을 찾을 수 없습니다. (취소되었을 수 있습니다)'); return; }
-    let price = priceOf(it.itemName) || Number(b.amount) || 0;                    // 낙찰가 = 아이템 설정의 입찰가 (없으면 신청 당시 값)
+    let price = Number(b.amount) || priceOf(it.itemName) || 0;                    // 낙찰가 = 신청자가 적은 금액 (금액 없이 신청한 예전 기록은 기준가)
     if (!(price > 0)) {
-        const raw = prompt('"' + it.itemName + '" 의 입찰가가 아직 정해지지 않았습니다.\n낙찰가(' + UNIT + ')를 입력하세요');
+        const raw = prompt('"' + it.itemName + '" 의 입찰 금액이 적혀 있지 않습니다.\n낙찰가(' + UNIT + ')를 입력하세요');
         if (raw === null) return;
         price = Number(String(raw).trim());
         if (!Number.isInteger(price) || price < 1 || price > BID_MAX) { alert('낙찰가는 1 이상의 정수(' + UNIT + ')로 입력하세요.'); return; }
@@ -3676,12 +3711,16 @@ function accumListHtml(its) {
         <div style="max-height:360px; overflow-y:auto;">${body}</div></details>`;
 }
 
+// 정산 버튼 두 개: 닫혀 있으면 열고, 열려 있으면 닫음 (열려 있을 때는 버튼에 ▲ 표시)
+const areaOpen = (id) => { const a = $(id); return !!(a && a.innerHTML.trim()); };
+function calcToggle() { if (areaOpen('settle-calc-area')) closeCalc(); else openDist(); }
+function historyToggle() { if (areaOpen('settle-history-area')) hideHistory(); else showHistory(); }
 function renderCalcActions() {
     const box = $('settle-calc-actions');
     if (!box) return;
     const its = unsettledItems(), n = its.length, total = its.reduce((t, i) => t + (Number(i.bidPrice) || 0), 0);
-    box.innerHTML = (canManage() ? actBtn('📊 이번 아이템 판매 금액 정산 진행' + (n ? ' (' + n + ')' : ''), 'Settle.openDist()', '#27ae60') : '')
-                  + actBtn('📋 지난 정산 내역', 'Settle.showHistory()', '#3498db');
+    box.innerHTML = (canManage() ? actBtn('📊 이번 아이템 판매 금액 정산 진행' + (n ? ' (' + n + ')' : '') + (areaOpen('settle-calc-area') ? ' ▲' : ''), 'Settle.calcToggle()', '#27ae60') : '')
+                  + actBtn('📋 지난 정산 내역' + (areaOpen('settle-history-area') ? ' ▲' : ''), 'Settle.historyToggle()', '#3498db');
     const acc = $('settle-accum');                                                  // 분배 누적금: 판매는 끝났지만 아직 정산하지 않은 낙찰액의 합 (정산완료하면 0)
     if (acc) acc.innerHTML = canManage()
         ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? sinceText(settleHistory()) + '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` + accumListHtml(its) : '';
@@ -3696,7 +3735,7 @@ function openCalc() {
     state.calcMode = 'equal'; state.calcRatios = { jingir: 0, pandora: 0, support: 0, other: 0 }; state.calcFixed = {}; state.calcSupportPct = 50;
     renderCalc();
 }
-function closeCalc() { const b = $('settle-calc-area'); if (b) b.innerHTML = ''; }
+function closeCalc() { const b = $('settle-calc-area'); if (b) b.innerHTML = ''; renderCalcActions(); }
 
 // ============================================================
 // 📊 순위별 차등 분배 (분배 정산 → 분배 완료)
@@ -4184,6 +4223,7 @@ function renderCalc() {
     </div>`;
     renderCalcModeUi();
     renderCalcPreview();
+    renderCalcActions();
 }
 
 function renderCalcModeUi() {
@@ -4361,22 +4401,26 @@ async function saveSettlement() {
 }
 
 // ── 정산 내역 ─────────────────────────────────────────────
+let histToken = 0;
 async function showHistory() {
     if (!canManage()) return;
     const area = $('settle-history-area');
     if (!area) return;
-    area.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:10px; margin:0;">불러오는 중...</p>';
+    if (!area.innerHTML.trim()) area.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:10px; margin:0;">불러오는 중...</p>';
+    renderCalcActions();
+    const token = ++histToken;                                  // 불러오는 사이에 닫았으면 다시 펼치지 않음
     try {
         const snap = await db.ref('boss_settlement').limitToLast(30).once('value');
         const list = [];
         snap.forEach(ch => { const v = ch.val(); if (v && typeof v === 'object') list.push(v); });
         state.settlements = list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        if (token !== histToken || !area.innerHTML.trim()) return;
         renderHistory();
     } catch (e) {
         area.innerHTML = '<p style="color:#c0392b;">정산 내역을 불러오지 못했습니다: ' + esc(e.message) + '</p>';
     }
 }
-function hideHistory() { const a = $('settle-history-area'); if (a) a.innerHTML = ''; }
+function hideHistory() { const a = $('settle-history-area'); if (a) a.innerHTML = ''; renderCalcActions(); }
 
 const recipientsOf = (r) => Object.entries(r.recipients || {})
     .filter(([k, v]) => v && typeof v === 'object')
@@ -6500,6 +6544,7 @@ window.Settle = {
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, pastCardToggle, pastPick, pastToggle, pastItems, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
+    calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
     rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
