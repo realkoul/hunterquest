@@ -5,7 +5,9 @@
     <meta http-equiv="Cache-Control" content="no-cache">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>헌터혈맹 출석관리 v2.0</title>
-    <link rel="stylesheet" href="style.css">
+    <!-- 🔖 버전: 파일을 바꿔 올릴 때마다 이 번호와 아래 ?v= 번호를 함께 바꾸면 모든 기기가 바로 새 파일을 받음 -->
+    <meta name="app-version" content="2027.01.01-3">
+    <link rel="stylesheet" href="style.css?v=2027.01.01-3">
 </head>
 <body>
 <!-- 이미지 원본 크기 모달 (container 바깥 — 모바일 position:fixed 클리핑 버그 방지) -->
@@ -89,13 +91,13 @@
     
     <!-- Tab 1: 출석 체크 -->
     <div id="tab-attendance" class="tab-content active">
-
         <!-- 이번 주 서버 스케줄 이미지 -->
         <div id="weekly-schedule-image-section" style="padding:14px 18px 0; display:none;">
             <div style="background:white; border-radius:10px; border:1px solid #e0e0e0; overflow:hidden;">
                 <div style="padding:8px 12px; background:#f8f9fa; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
                     <span style="font-size:0.85rem; font-weight:bold; color:#2c3e50;">🗓️ 이번 주 서버 스케줄</span>
                     <div style="display:flex; gap:5px;">
+                        <button id="sch-img-fold" class="pc-only" onclick="toggleScheduleImageFold()" style="padding:4px 10px; border-radius:5px; border:1.5px solid #bdc3c7; background:white; color:#5d6d7e; font-size:0.75rem; font-weight:bold; cursor:pointer;">▲ 접기</button>
                         <button onclick="switchScheduleImageServer('jingir')" id="sch-img-tab-jingir" style="padding:4px 10px; border-radius:5px; border:1.5px solid #3498db; background:#3498db; color:white; font-size:0.75rem; font-weight:bold; cursor:pointer;">진기르</button>
                         <button onclick="switchScheduleImageServer('pandora')" id="sch-img-tab-pandora" style="padding:4px 10px; border-radius:5px; border:1.5px solid #9b59b6; background:white; color:#9b59b6; font-size:0.75rem; font-weight:bold; cursor:pointer;">판도라</button>
                         <button onclick="switchScheduleImageServer('support')" id="sch-img-tab-support" style="padding:4px 10px; border-radius:5px; border:1.5px solid #27ae60; background:white; color:#27ae60; font-size:0.75rem; font-weight:bold; cursor:pointer;">지원</button>
@@ -105,6 +107,8 @@
             </div>
         </div>
 
+      <div class="pc-col pc-col-main"><!-- PC 왼쪽 단: 보스 · 내 이름 · 내 출석 · 오늘 스케줄 (좁은 화면에서는 그대로 위에서 아래로) -->
+
         <!-- 상단: 내 이름 + 현재 보스 나란히 -->
         <div style="padding:14px 18px 0;">
             <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
@@ -112,7 +116,7 @@
                 <div id="current-boss-card"></div>
                 <!-- 내 이름 (이름마다 한 줄: 서버 · 출석 버튼) -->
                 <div id="my-name-display" style="background:#fff8e6; border-radius:10px; border:1px solid #ffd966; padding:10px;">
-                    <div id="my-names-quick-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:8px; align-items:stretch;"></div>
+                    <div id="my-names-quick-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap:8px; align-items:stretch;"></div>
                 </div>
             </div>
             <!-- (예전 출석하기 버튼 영역: 이제 이름 카드 안에 있음. 다른 코드가 참조하므로 비어 있는 채로 남겨 둠) -->
@@ -132,6 +136,8 @@
         <!-- 오늘 스케줄 + 출석 완료 -->
         <div id="today-schedules" style="padding:0 18px 14px;"></div>
 
+      </div>
+      <div class="pc-col pc-col-side"><!-- PC 오른쪽 단: 임시 출석 · 드랍 기록 · 출석 체크 목록 -->
         <!-- 🚨 임시 출석 체크 (오늘 스케줄과 드랍 기록 사이 · 한 줄) -->
         <style>#adhoc-bar:empty{display:none;} #adhoc-bar summary{list-style:none;} #adhoc-bar summary::-webkit-details-marker{display:none;}</style>
         <div id="adhoc-bar" style="padding:0 18px 12px;"></div>
@@ -177,6 +183,7 @@
             </div>
         </div>
 
+  </div>
     </div>
     
     <!-- Tab 2: 통계 -->
@@ -347,7 +354,7 @@
                         <span style="background:#e74c3c; color:white; font-size:0.75rem; padding:2px 7px; border-radius:4px; font-weight:bold;">관리자</span>
                     </div>
 
-                    <!-- ① 주차·서버 선택 (여기서 한 번 고르면 아래 ②③④ 전부 같은 주차·서버로 동작) -->
+                    <!-- ① 주차·서버 선택 (여기서 한 번 고르면 아래 ②③ 전부 같은 주차·서버로 동작) -->
                     <div id="week-setup-bar" style="background:white; border:1px solid #dee2e6; border-radius:8px; padding:12px 14px; margin-bottom:16px;">
                         <div style="font-size:0.9rem; font-weight:bold; color:#2c3e50; margin-bottom:10px;">① 주차와 서버 고르기</div>
                     <!-- 주차 선택 -->
@@ -378,7 +385,7 @@
                     </div>
 
                         <div id="week-setup-status" style="margin-top:4px; font-size:0.85rem; color:#2c3e50; background:#f0f7ff; border-radius:6px; padding:7px 10px;"></div>
-                        <p style="font-size:0.75rem; color:#95a5a6; margin:6px 0 0;">여기서 고른 주차·서버가 아래 ② 이미지 → ③ 담당 서버 → ④ 담당 팀에 똑같이 적용돼요.</p>
+                        <p style="font-size:0.75rem; color:#95a5a6; margin:6px 0 0;">여기서 고른 주차·서버가 아래 ② 이미지 → ③ 담당 서버·담당 팀에 똑같이 적용돼요.</p>
                     </div>
 
                     <!-- 🗓️ 서버 스케줄 이미지 업로드 (서버별) -->
@@ -901,14 +908,45 @@
         </div>
     </div>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.2/firebase-auth-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
-<script src="settlement.js"></script>
+<script>
+/* 🔄 새 버전 확인: 서버의 index.html 버전 번호가 지금 화면과 다르면 알려 줌 (바뀌지 않았으면 내려받는 양은 거의 없음) */
+(function () {
+    const verOf = (t) => (/<meta name="app-version" content="([^"]+)"/.exec(t) || [])[1] || '';
+    const me = document.querySelector('meta[name="app-version"]');
+    const mine = window.APP_VERSION = me ? me.content : '';
+    let last = 0;
+    async function check() {
+        if (!mine || Date.now() - last < 300000 || document.getElementById('new-version-bar')) return;      // 5분에 한 번까지만
+        last = Date.now();
+        try {
+            const res = await fetch(location.pathname, { cache: 'no-cache' });
+            if (!res.ok) return;
+            const now = verOf(await res.text());
+            if (!now || now === mine) return;
+            const lock = document.getElementById('lock-screen'), pw = document.getElementById('lock-password');
+            let tried = false;
+            try { tried = sessionStorage.getItem('verReload') === now; sessionStorage.setItem('verReload', now); } catch (e) { tried = true; }
+            if (!tried && lock && lock.style.display !== 'none' && pw && !pw.value) { location.reload(); return; }      // 비밀번호 입력 전이면 조용히 새로 엶 (버전마다 한 번만)
+            const bar = document.createElement('div');
+            bar.id = 'new-version-bar';
+            bar.style.cssText = 'position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:9000; width:max-content; max-width:calc(100vw - 24px); display:flex; gap:10px; align-items:center; background:#2c3e50; color:white; padding:10px 14px; border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.3); font-size:0.88rem;';
+            bar.innerHTML = '<span>🔄 사이트가 새로 바뀌었어요</span><button style="border:none; border-radius:6px; padding:9px 14px; background:#3498db; color:white; font-weight:bold; cursor:pointer;">새로고침</button><button aria-label="닫기" style="border:none; background:none; color:#bdc3c7; font-size:1rem; padding:8px; cursor:pointer;">✕</button>';
+            const b = bar.querySelectorAll('button');
+            b[0].onclick = () => location.reload();
+            b[1].onclick = () => bar.remove();
+            document.body.appendChild(bar);
+        } catch (e) { /* 인터넷이 끊겼거나 파일로 직접 연 경우 */ }
+    }
+    window.addEventListener('load', check);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+})();
+</script>
+<script src="config.js?v=2027.01.01-3"></script>
+<script src="app.js?v=2027.01.01-3"></script>
+<script src="settlement.js?v=2027.01.01-3"></script>
 
 
 </body>
