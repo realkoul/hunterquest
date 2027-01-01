@@ -372,6 +372,32 @@
 .assign-extra button { margin-top: 3px; padding: 4px 10px; border: 1px solid #2980b9; border-radius: 12px; background: white; color: #2980b9; font-size: 0.72rem; font-weight: bold; cursor: pointer; }
 
 /* ============================================================
+   💰 아이템/정산: 누적금 내역 · 보관함 묶음 · 수령 처리
+   ============================================================ */
+.st-tab { padding: 5px 12px; border-radius: 14px; border: 1.5px solid #d5d8dc; background: white; color: #5d6d7e; font-size: 0.78rem; font-weight: bold; cursor: pointer; }
+.st-tab.on { background: #34495e; border-color: #34495e; color: white; }
+.st-acc { border: 1px solid #f5cba7; border-radius: 10px; margin: 0 0 10px; overflow: hidden; background: white; }
+.st-acc > summary { cursor: pointer; padding: 10px 12px; background: #fffaf2; font-size: 0.86rem; font-weight: bold; color: #2c3e50; } .st-acc > summary b { color: #e67e22; }
+.st-acc-wk { display: flex; justify-content: space-between; gap: 8px; padding: 7px 12px; background: #f4f6f7; font-size: 0.8rem; font-weight: bold; color: #5d6d7e; position: sticky; top: 0; } .st-acc-wk b { color: #e67e22; }
+.st-acc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid #f3f3f3; font-size: 0.86rem; color: #2c3e50; line-height: 1.45; }
+.st-acc-row .sub, .todo-row .sub { font-size: 0.75rem; color: #7f8c8d; font-weight: normal; } .st-acc-row .val { color: #2980b9; white-space: nowrap; }
+.st-grp { border: 1px solid #dfe3e6; border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+.st-grp-h { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 12px; border: none; background: #f8f9fa; color: #2c3e50; font-size: 0.88rem; font-weight: bold; text-align: left; cursor: pointer; }
+.st-grp-h .info { font-size: 0.8rem; color: #7f8c8d; font-weight: normal; text-align: right; flex: none; } .st-grp.on > .st-grp-h { background: #eef2f5; } .st-grp-b { padding: 10px 10px 2px; }
+.st-fin { border: 1px solid #a9dfbf; border-radius: 10px; margin-top: 12px; padding: 10px 12px; } .st-fin > summary { cursor: pointer; font-size: 0.88rem; font-weight: bold; color: #1e8449; }
+.hist-bar { height: 6px; border-radius: 3px; background: #ecf0f1; margin-top: 4px; overflow: hidden; } .hist-bar i { display: block; height: 100%; background: #27ae60; }
+.hist-ck { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #5d6d7e; cursor: pointer; padding: 6px 4px; margin: -6px -4px; } .hist-ck .when { color: #27ae60; font-size: 0.74rem; }
+.todo { border: 1.5px solid #f0b27a; border-radius: 10px; overflow: hidden; margin-bottom: 10px; background: white; }
+.todo-h { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; background: #fff4e5; font-size: 0.92rem; font-weight: bold; color: #a04000; }
+.todo input { width: calc(100% - 24px); margin: 10px 12px 6px; padding: 9px 10px; border: 2px solid #ddd; border-radius: 8px; font-size: 0.9rem; box-sizing: border-box; }
+#settle-todo-list { max-height: 420px; overflow-y: auto; }
+.todo-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid #f3f3f3; font-size: 0.9rem; color: #2c3e50; line-height: 1.45; }
+.todo-row .n { flex: 1; min-width: 0; } .todo-row .amt { color: #27ae60; white-space: nowrap; }
+.todo-row button { flex: none; padding: 8px 16px; border: none; border-radius: 8px; background: #27ae60; color: white; font-weight: bold; font-size: 0.86rem; cursor: pointer; }
+.todo-undo { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; background: #eafaf1; border: 1px solid #a9dfbf; border-radius: 8px; font-size: 0.84rem; color: #1e8449; }
+.todo-undo button { padding: 6px 12px; border: 1px solid #27ae60; border-radius: 6px; background: white; color: #1e8449; font-weight: bold; font-size: 0.8rem; cursor: pointer; flex: none; }
+
+/* ============================================================
    👆 손가락으로 누르기 쉽게: 휴대폰·태블릿에서 작은 버튼의 높이를 키움 (글자 크기·색·배치는 그대로)
    ============================================================ */
 @media (max-width: 1023px) {
@@ -435,6 +461,7 @@
 
     /* 아이템/정산: 왼쪽 = 보관함 / 오른쪽 = 내 분배금 + 정산 */
     #settle-pane-items:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: auto 1fr; align-items: start; }
+    #settle-pane-items:has(> #settle-calc-card:not([style*="none"])) { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }      /* 관리자·담당자: 정산 쪽을 넓게 */
     #settle-pane-items > .card { grid-column: 1; grid-row: 1 / span 2; border-bottom: none; }
     #settle-pane-items > #settle-mypay-card { grid-column: 2; grid-row: 1; margin: 16px 18px 0 0; }
     #settle-pane-items > #settle-calc-card { grid-column: 2; grid-row: 2; padding-left: 0; }

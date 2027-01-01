@@ -1558,7 +1558,8 @@ function renderStorage() {
     fil.innerHTML =
         chip('전체', state.stFilter === 'all', '#5D6D7E', "Settle.setStorageFilter('all')")
         + chip('보관중', state.stFilter === 'pending', '#e67e22', "Settle.setStorageFilter('pending')")
-        + chip('판매완료', state.stFilter === 'sold', '#27ae60', "Settle.setStorageFilter('sold')")
+        + chip('판매완료 (정산 대기)', state.stFilter === 'sold', '#27ae60', "Settle.setStorageFilter('sold')")
+        + chip('정산 완료 아이템', state.stFilter === 'settled', '#16a085', "Settle.setStorageFilter('settled')")
         + (mg ? chip('미전달' + (state.undelivLoaded ? ' ' + notInStorage().length : ''), state.stFilter === 'undelivered', '#d35400', "Settle.setStorageFilter('undelivered')") : '')
         + '<span style="color:#ddd;">|</span>'
         + chip('전서버', !state.stServer, '#95a5a6', "Settle.setStorageServer('')")
@@ -1568,7 +1569,8 @@ function renderStorage() {
 
     const base = state.storage.filter(i => {
         if (state.stFilter === 'pending' && i.sold) return false;
-        if (state.stFilter === 'sold' && !i.sold) return false;
+        if (state.stFilter === 'sold' && (!i.sold || i.settledId)) return false;
+        if (state.stFilter === 'settled' && !(i.sold && i.settledId)) return false;
         if (state.stServer && i.bossServer !== state.stServer) return false;
         return true;
     });
@@ -1590,13 +1592,13 @@ function renderStorage() {
         : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('판매완료', soldN + '개', '#eef2f3', '#7f8c8d')}</div>`
           + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('현재 정산해야 할 다이아', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '판매가 끝났고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>`;      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
 
-    const bidHint = (state.stFilter !== 'sold' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. 입찰가는 관리자가 정해 둔 가격이고, 낙찰은 관리자가 확정합니다.</div>' : '';
+    const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 아이템 왼쪽 <b>체크 칸</b>을 누른 뒤 아래 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. 입찰가는 관리자가 정해 둔 가격이고, 낙찰은 관리자가 확정합니다.</div>' : '';
 
     if (!list.length) { box.innerHTML = head + bidHint + '<p style="color:#95a5a6; text-align:center; padding:14px; margin:0; font-size:0.88rem;">조건에 맞는 아이템이 없습니다.</p>'; return; }
     const dupKey = (x) => [String(x.itemName || '').replace(/\s+/g, ''), String(x.winnerId !== undefined && x.winnerId !== null ? x.winnerId : x.winner), x.date, x.bossName, x.bossVariant || ''].join('|');
     const dupMap = {};
     if (mg) state.storage.forEach(x => { const dk = dupKey(x); dupMap[dk] = (dupMap[dk] || 0) + 1; });          // 같은 날 같은 보스에서 같은 사람이 먹은 같은 아이템이 여러 건이면 표시
-    box.innerHTML = head + bidHint + list.slice(0, state.stShow).map(it => {
+    const card = (it) => {
         const k = sid(it.id);
         const sold = !!it.sold;
         const btns = [];
@@ -1612,6 +1614,7 @@ function renderStorage() {
                     ${catTagLine(it.itemName)}
                     ${mg ? `<div style="font-size:0.8rem; color:#666;">📅 ${esc(it.date)} ⚔️ ${esc(it.bossName)}${it.bossVariant ? ` <span style="display:inline-block; padding:1px 6px; border-radius:4px; background:#f4ecf7; color:#6c3483; font-size:0.72rem; font-weight:bold;">${esc(it.bossVariant)}${it.bossVariantName ? ' · ' + esc(it.bossVariantName) : ''}</span>` : ''}${serverBadge(it.bossServer)}</div>` : (it.bossServer ? `<div style="margin-top:3px;">${serverBadge(it.bossServer)}</div>` : '')}
                     ${mg ? `<div style="font-size:0.8rem; color:#666;">획득: <b>${esc(it.winner)}</b>${sold && mg ? ` → 낙찰: <b>${esc(it.buyer)}</b> <span style="color:#2980b9; font-weight:bold;">${fmt(it.bidPrice)} ${UNIT}</span>` : ''}</div>` : ''}
+                    ${sold && (it.settledId || (mg && it.soldAt)) ? `<div style="font-size:0.78rem; color:#7f8c8d;">${mg && it.soldAt ? '💰 ' + dayLab(it.soldAt) + ' 판매' : ''}${it.settledId ? (mg && it.soldAt ? ' → ' : '') + '<b style="color:#16a085;">📊 ' + dayLab(settledDay(it)) + ' 정산</b>' : ''}</div>` : ''}
                     ${mg && dupMap[dupKey(it)] > 1 ? `<div style="font-size:0.78rem; color:#c0392b; font-weight:bold;">⚠️ 같은 아이템이 ${dupMap[dupKey(it)]}건 기록돼 있어요${sold ? '' : ' — 중복이면 하나를 삭제하세요'}</div>` : ''}
                     ${!sold && priceOf(it.itemName) ? `<div style="font-size:0.8rem; color:#e67e22; font-weight:bold;">💎 입찰가 ${fmt(priceOf(it.itemName))} ${UNIT}</div>` : ''}
                     ${!sold ? bidHintHtml(it) : ''}
@@ -1620,7 +1623,44 @@ function renderStorage() {
                 <div style="display:flex; gap:6px; align-items:center;">${btns.join('')}</div>
             </div>
         </div>`;
-    }).join('') + stMoreBtn(list.length, state.stShow);
+    };
+    // 정산이 끝난 아이템은 맨 아래 "정산 완료 아이템" 묶음(정산한 날짜별)으로 따로 모음
+    const settled = list.filter(i => i.sold && i.settledId), live = list.filter(i => !(i.sold && i.settledId));
+    let html = '';
+    if (mg && state.stFilter !== 'settled') {
+        const tab = (v, t) => `<button onclick="Settle.setStGroup('${v}')" class="st-tab${stGroup === v ? ' on' : ''}">${t}</button>`;
+        html += `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:10px;"><span style="font-size:0.78rem; font-weight:bold; color:#555;">묶어 보기</span>${tab('', '안 묶음')}${tab('day', '📅 날짜별')}${tab('week', '🗓️ 주차별')}</div>`;
+    }
+    if (mg && stGroup && state.stFilter !== 'settled') {
+        const bySold = state.stFilter === 'sold', dOf = (i) => bySold ? soldDay(i) : (i.date || i.addedAt), word = bySold ? '판매' : '획득';
+        const g = groupList(live, i => stGroup === 'week' ? wedOf(dOf(i)) : (dayObj(dOf(i)) ? dayKey(dayObj(dOf(i))) : ''));
+        const keys = Object.keys(g).sort(); if (state.stSort !== 'old') keys.reverse();
+        html += keys.map((k, n) => {
+            const l = g[k], sold = l.filter(i => i.sold), amt = priceSum(sold);
+            return stGroupHtml(stGroup + state.stFilter + k, n === 0, `${stGroup === 'week' ? '🗓️ ' + esc(wedLab(k)) : '📅 ' + dayLab(k)} ${word}`, `${l.length}개${!bySold && sold.length ? ' (판매 ' + sold.length + ')' : ''}${amt ? ' · ' + fmt(amt) : ''}`, l, card);
+        }).join('');
+    } else {
+        html += live.slice(0, state.stShow).map(card).join('') + stMoreBtn(live.length, state.stShow);
+    }
+    if (settled.length) {
+        const g = groupList(settled, i => String(i.settledId)), keys = Object.keys(g).sort((a, b) => String(settledDay(g[b][0])).localeCompare(String(settledDay(g[a][0]))));
+        const inner = keys.map((k, n) => {
+            const r = settlementOf(k), d = dayObj(settledDay(g[k][0]));
+            return stGroupHtml('set' + k, n === 0, `📊 ${d ? d.getFullYear() + '. ' : ''}${dayLab(settledDay(g[k][0]))} 정산${r && r.month ? ' <span style="font-weight:normal; color:#e67e22;">' + esc(monthLabel(r.month)) + ' 분배</span>' : ''}`, `${g[k].length}개${mg ? ' · ' + fmt(priceSum(g[k])) : ''}`, g[k], card, mg ? `<div style="text-align:right; margin-bottom:8px;">${actBtn('📋 이 정산의 수령 현황', `Settle.openSettlement('${esc(sid(k))}')`, '#3498db')}</div>` : '');
+        }).join('');
+        html += state.stFilter === 'settled' ? inner : stGroupHtml('settledAll', false, '✅ 정산 완료 아이템', `${settled.length}개 · 정산 ${keys.length}번`, null, null, inner);
+    }
+    box.innerHTML = head + bidHint + html;
+}
+// 보관함 묶음: 펼친 묶음만 카드를 그림 (아이템이 많아도 가볍게). 펼침 상태는 다시 그려도 유지
+let stGroup = ''; try { stGroup = localStorage.getItem('stGroup') || ''; } catch (e) { /* 무시 */ }
+if (!['', 'day', 'week'].includes(stGroup)) stGroup = '';
+const stGrpOpen = {};
+function setStGroup(v) { stGroup = v; try { localStorage.setItem('stGroup', v); } catch (e) { /* 무시 */ } renderStorage(); }
+function stGroupToggle(k, on) { stGrpOpen[k] = on; renderStorage(); }
+function stGroupHtml(key, def, title, info, list, card, extra) {
+    const k = sid(key), on = stGrpOpen[k] === undefined ? def : stGrpOpen[k];
+    return `<div class="st-grp${on ? ' on' : ''}"><button type="button" class="st-grp-h" aria-expanded="${on}" onclick="Settle.stGroupToggle('${k}', ${!on})"><span>${on ? '▼' : '▶'} ${title}</span><span class="info">${info}</span></button>${on ? `<div class="st-grp-b">${extra || ''}${list ? list.map(card).join('') : ''}</div>` : ''}</div>`;
 }
 
 async function deleteStorage(k) {
@@ -3563,6 +3603,50 @@ const calcModeText = (mode, ratios, supportPct, rank) => mode === 'rank'
     ? '서버별 비율 (' + RATIO_GROUPS.filter(([g]) => Number((ratios || {})[g]) > 0).map(([g, n]) => n + ' ' + (Math.round(Number(ratios[g]) * 100) / 100) + '%').join(' · ') + ')'
     : '균등 배분';
 
+// ── 날짜 묶음 도우미 (보관함 · 누적금 · 정산 내역) ──
+const dayObj = (v) => { const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v + 'T12:00:00' : v); return v && !isNaN(d) ? d : null; };
+const dayLab = (v) => { const d = dayObj(v); return d ? (d.getMonth() + 1) + '/' + d.getDate() + '(' + '일월화수목금토'[d.getDay()] + ')' : '날짜 모름'; };
+const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function wedOf(v) { const d = dayObj(v); if (!d) return ''; d.setDate(d.getDate() - ((d.getDay() - 3 + 7) % 7)); return dayKey(d); }      // 그 날이 든 주(수~화)의 수요일
+function wedLab(k) {
+    if (!k) return '날짜 모름';
+    const a = dayObj(k), b = new Date(a); b.setDate(a.getDate() + 6);
+    const diff = Math.round((dayObj(wedOf(dayKey(new Date()))) - a) / 604800000);
+    return (diff === 0 ? '이번 주' : diff === 1 ? '지난 주' : diff > 1 ? diff + '주 전' : '다음 주') + ' (수 ' + (a.getMonth() + 1) + '/' + a.getDate() + ' ~ 화 ' + (b.getMonth() + 1) + '/' + b.getDate() + ')';
+}
+function groupList(list, keyOf) { const m = {}; list.forEach(x => { const k = keyOf(x); (m[k] = m[k] || []).push(x); }); return m; }
+const priceSum = (l) => l.reduce((t, i) => t + (Number(i.bidPrice) || 0), 0);
+const soldDay = (i) => i.soldAt || i.addedAt || i.date;
+const settledDay = (i) => {                                        // 정산한 날: 정산 번호(S + 시각)에서 알아냄. 형식이 다르면 정산 기록에서 찾음
+    const m = /^S(\d{13})$/.exec(String(i.settledId || ''));
+    if (m) return new Date(Number(m[1])).toISOString();
+    const r = settlementOf(i.settledId);
+    return r ? r.createdAt : '';
+};
+const settlementOf = (id) => [].concat(state.settlements || [], (state.mypay && state.mypay.list) || []).find(r => r && sid(r.id) === sid(id)) || null;
+
+// 분배 누적금이 어떤 아이템에서 나온 돈인지: [판매일순] 주차별로 묶은 목록 / [아이템별] 같은 아이템 합계
+let accMode = 'day', accOpen = true;
+function accumMode(m) { accMode = m; renderCalcActions(); }
+function accumToggle(on) { accOpen = !!on; }
+function accumListHtml(its) {
+    if (!its.length) return '';
+    const line = (left, sub, val) => `<div class="st-acc-row"><span><b>${left}</b>${sub ? `<br><span class="sub">${sub}</span>` : ''}</span><b class="val">${fmt(val)}</b></div>`;
+    let body;
+    if (accMode === 'item') {
+        const g = groupList(its, i => String(i.itemName || '').replace(/\s+/g, ''));
+        body = Object.values(g).sort((a, b) => priceSum(b) - priceSum(a)).map(l => line(esc(l[0].itemName) + (l.length > 1 ? ' × ' + l.length : ''), l.map(i => dayLab(soldDay(i)) + ' ' + esc(i.buyer || '') + (l.length > 1 ? ' ' + fmt(i.bidPrice) : '')).join(' · '), priceSum(l))).join('');
+    } else {
+        const g = groupList(its, i => wedOf(soldDay(i)));
+        body = Object.keys(g).sort().reverse().map(k => `<div class="st-acc-wk"><span>${esc(wedLab(k))} 판매 · ${g[k].length}건</span><b>+${fmt(priceSum(g[k]))}</b></div>`
+            + g[k].sort((a, b) => String(soldDay(b)).localeCompare(String(soldDay(a)))).map(i => line(esc(i.itemName), dayLab(soldDay(i)) + ' 판매 → ' + esc(i.buyer || '') + (i.bossName ? ' · ' + esc(i.bossName) : ''), i.bidPrice)).join('')).join('');
+    }
+    const tab = (m, t) => `<button onclick="Settle.accumMode('${m}')" class="st-tab${accMode === m ? ' on' : ''}">${t}</button>`;
+    return `<details class="st-acc"${accOpen ? ' open' : ''} ontoggle="Settle.accumToggle(this.open)"><summary>어떤 아이템이 팔려서 쌓였나요? <b>${its.length}건</b></summary>
+        <div style="display:flex; gap:6px; padding:8px 12px;">${tab('day', '판매일순 (주차별)')}${tab('item', '아이템별 합계')}</div>
+        <div style="max-height:360px; overflow-y:auto;">${body}</div></details>`;
+}
+
 function renderCalcActions() {
     const box = $('settle-calc-actions');
     if (!box) return;
@@ -3571,7 +3655,7 @@ function renderCalcActions() {
                   + actBtn('📋 정산 내역', 'Settle.showHistory()', '#3498db');
     const acc = $('settle-accum');                                                  // 분배 누적금: 판매는 끝났지만 아직 정산하지 않은 낙찰액의 합 (정산완료하면 0)
     if (acc) acc.innerHTML = canManage()
-        ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` : '';
+        ? `<div style="background:#fff4e5; border:1px solid #f5cba7; border-radius:10px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span style="font-size:0.85rem; color:#7f8c8d; line-height:1.4;">💰 분배 누적금<br><span style="font-size:0.72rem;">${n ? '판매 완료 · 미정산 ' + n + '건' : '정산할 금액이 없습니다'}</span></span><b style="font-size:1.35rem; color:#e67e22; white-space:nowrap;">${fmt(total)} ${UNIT}</b></div>` + accumListHtml(its) : '';
 }
 
 function openCalc() {
@@ -4274,7 +4358,7 @@ function monthSummaryHtml() {                                  // 해당 월에 
     const groups = {};
     state.settlements.forEach(r => { const k = r.month || monthKey(new Date(r.createdAt)); (groups[k] = groups[k] || []).push(r); });
     const keys = Object.keys(groups).sort().reverse().slice(0, 2);
-    return keys.map((k, gi) => {
+    return keys.map((k) => {
         const per = {};
         let tot = 0;
         groups[k].forEach(r => recipientsOf(r).forEach(x => {
@@ -4283,7 +4367,7 @@ function monthSummaryHtml() {                                  // 해당 월에 
             per[id].amount += Number(x.amount) || 0; if (x.received) per[id].got += Number(x.amount) || 0; tot += Number(x.amount) || 0;
         }));
         const list = Object.values(per).sort((a, b) => b.amount - a.amount || koCmp(a.name, b.name));
-        return `<details class="settle-month-sum" ${gi === 0 ? 'open' : ''} style="border:1.5px solid #f5cba7; background:#fff8ee; border-radius:8px; padding:8px 12px; margin-bottom:8px;">
+        return `<details class="settle-month-sum" style="border:1.5px solid #f5cba7; background:#fff8ee; border-radius:8px; padding:8px 12px; margin-bottom:8px;">
             <summary style="cursor:pointer; font-size:0.88rem;"><b>📅 ${esc(monthLabel(k))} 개인별 받을 금액</b> <span style="font-size:0.78rem; color:#7f8c8d;">분배 ${groups[k].length}건 · ${list.length}명 · 총 ${fmt(tot)} ${UNIT}</span></summary>
             <div style="margin-top:6px; max-height:240px; overflow-y:auto;">${list.map(x => `<div style="display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-top:1px dashed #f0e0cc; font-size:0.85rem;"><span>${esc(x.name)}</span><span><b style="color:#27ae60;">${fmt(x.amount)}</b>${x.got ? ' <span style="font-size:0.72rem; color:#7f8c8d;">(수령 ' + fmt(x.got) + ')</span>' : ''}</span></div>`).join('')}</div>
         </details>`;
@@ -4352,7 +4436,7 @@ function renderMyPay() {
                 <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.86rem; padding:4px 0;"><b>📅 ${esc(monthLabel(k))}</b><span>합계 <b>${fmt(tot)}</b> ${UNIT}${got ? ' <span style="font-size:0.72rem; color:#27ae60;">(수령 ' + fmt(got) + ')</span>' : ''}</span></div>
                 ${list.map(m => { const x = m.x; return `<div class="settle-mypay-row" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px dashed #f0e0cc;">
                     <span style="min-width:0; line-height:1.45;"><b>${esc(x.name)}</b><br><span style="font-size:0.74rem; color:#7f8c8d;">${esc(day(m.r.createdAt))} 분배 · ${x.tier ? esc(x.tier) + '그룹 · ' : ''}${x.rank ? esc(x.rank) + '등 · ' : ''}${x.rate !== undefined && x.rate !== null ? '출석률 ' + esc(Math.round(Number(x.rate) * 10) / 10) + '%' : esc(modeLabel(m.r.mode))}</span></span>
-                    <span style="text-align:right; white-space:nowrap; line-height:1.45;"><b style="color:#27ae60; font-size:1.02rem;">${fmt(x.amount)}</b> ${UNIT}<br><span style="font-size:0.72rem; font-weight:bold; color:${x.received ? '#27ae60' : '#e67e22'};">${x.received ? '✅ 수령 완료' : '⏳ 수령 대기'}</span></span>
+                    <span style="text-align:right; white-space:nowrap; line-height:1.45;"><b style="color:#27ae60; font-size:1.02rem;">${fmt(x.amount)}</b> ${UNIT}<br><span style="font-size:0.72rem; font-weight:bold; color:${x.received ? '#27ae60' : '#e67e22'};">${x.received ? (x.receivedAt ? '✅ ' + esc(dayLab(x.receivedAt)) + ' 수령' : '✅ 수령 완료') : '⏳ 수령 대기'}</span></span>
                 </div>`; }).join('')}
             </div>`;
         }).join('')}
@@ -4366,21 +4450,21 @@ function renderHistory() {
     const mg = canManage();
     const head = `<div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0 8px;"><b style="font-size:0.9rem;">📋 정산 내역 (최근 ${state.settlements.length}건)</b>${actBtn('닫기', 'Settle.hideHistory()', '#95a5a6')}</div>`;
     if (!state.settlements.length) { area.innerHTML = head + '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0; font-size:0.88rem;">저장된 정산 내역이 없습니다.</p>'; return; }
-    area.innerHTML = head + monthSummaryHtml() + state.settlements.map(r => {
+    const cardOf = (r) => {
         const rid = sid(r.id);
         const rc = recipientsOf(r);
         const done = rc.filter(x => x.received).length;
         const its = Object.values(r.items || {});
         return `
-        <div style="border:1px solid #dee2e6; border-radius:8px; padding:10px 12px; margin-bottom:8px; background:white;">
+        <div id="settle-hist-${rid}" style="border:1px solid #dee2e6; border-radius:8px; padding:10px 12px; margin-bottom:8px; background:white;">
             <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-                <div><b>${esc(new Date(r.createdAt).toLocaleDateString('ko-KR'))}</b>${r.month ? ' <span style="font-size:0.75rem; color:#e67e22; font-weight:bold;">' + esc(monthLabel(r.month)) + ' 분배</span>' : ''}
+                <div><b>${esc(new Date(r.createdAt).toLocaleDateString('ko-KR'))} 정산</b>${r.month ? ' <span style="font-size:0.75rem; color:#e67e22; font-weight:bold;">' + esc(monthLabel(r.month)) + ' 분배</span>' : ''}
                     <span style="font-size:0.8rem; color:#7f8c8d;"> 아이템 ${its.length}개 · ${rc.length}명</span></div>
                 <b style="color:#2980b9;">${fmt(r.totalAmount)} ${UNIT}</b>
             </div>
             <div style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">분배: ${esc(calcModeText(r.mode, r.ratios, r.supportPct, r.rank))}${rc.filter(x => x.fixed).length ? ' · 직접 지정 ' + rc.filter(x => x.fixed).length + '명' : ''}${Number(r.unallocated) ? ' · <span style="color:#c0392b;">미배분 ' + fmt(r.unallocated) + '</span>' : ''}</div>
-            <div id="settle-hist-prog-${rid}" style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">수령 확인 ${done}/${rc.length}</div>
-            <details style="margin-top:8px;">
+            <div id="settle-hist-prog-${rid}" style="font-size:0.8rem; margin-top:5px;">${histProgHtml(rc)}</div>
+            <details style="margin-top:8px;"${histOpen.has(rid) ? ' open' : ''} ontoggle="if (event.target === this) Settle.histToggle('${rid}', this.open)">
                 <summary style="cursor:pointer; font-size:0.88rem; font-weight:bold; color:#2c3e50; padding:7px 10px; background:#f1f4f6; border-radius:8px;">🔍 낙찰 아이템 · 대상자 ${rc.length}명 보기</summary>
                 <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin:10px 0 4px;">🏷️ 낙찰 아이템 (${its.length}개)</div>
                 <div style="font-size:0.82rem; padding:6px 10px; background:#f8f9fa; border-radius:8px;">
@@ -4393,11 +4477,12 @@ function renderHistory() {
                         <button onclick="Settle.histFilter('${rid}','todo')" data-m="todo" style="padding:3px 10px; border-radius:12px; font-size:0.76rem; font-weight:bold; cursor:pointer; background:white; color:#2c3e50; border:1px solid #bdc3c7;">미수령만</button>
                     </span>
                 </div>
+                ${mg && done < rc.length ? `<div style="margin-bottom:6px;">${actBtn('☑️ 남은 ' + (rc.length - done) + '명 모두 수령 처리', `Settle.receiveAll('${rid}')`, '#27ae60')}</div>` : ''}
                 <div id="hlist-${rid}" style="max-height:340px; overflow-y:auto; border:1px solid #e5e8ea; border-radius:8px;">
                     ${rc.slice().sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)).map((x, n) => `<div data-hrow="${rid}" data-recv="${x.received ? 1 : 0}" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #f0f2f3; font-size:0.88rem; background:${n % 2 ? '#fbfcfc' : 'white'};">
                         <span style="min-width:0;">${esc(x.name)}${serverBadge(x.server)}${x.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem;">지원조</span>' : ''}${x.fixed ? ' <span style="padding:1px 6px; background:#fdebd0; color:#d35400; border-radius:4px; font-size:0.7rem;">직접 지정</span>' : ''}</span>
                         <span style="display:flex; align-items:center; gap:10px; flex-shrink:0;"><b style="color:#27ae60;">${fmt(x.amount)}</b>
-                        ${mg ? `<label style="display:flex; align-items:center; gap:4px; font-size:0.78rem; color:#5D6D7E; cursor:pointer;"><input type="checkbox" data-hk="${esc(sid(x._key))}" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인"><span>수령</span></label>`
+                        ${mg ? `<label class="hist-ck"><span class="when">${x.received && x.receivedAt ? esc(dayLab(x.receivedAt)) : ''}</span><input type="checkbox" data-hk="${esc(sid(x._key))}" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인"><span>수령</span></label>`
                              : (x.received ? '<span style="color:#27ae60; font-size:0.78rem; font-weight:bold;">수령 ✔</span>' : '<span style="color:#95a5a6; font-size:0.78rem;">미수령</span>')}</span>
                     </div>`).join('')}
                 </div>
@@ -4409,7 +4494,97 @@ function renderHistory() {
                 </details>` : ''}
             </details>
         </div>`;
-    }).join('');
+    };
+    const isDone = (r) => recipientsOf(r).every(x => x.received || !(Number(x.amount) > 0));
+    const doing = state.settlements.filter(r => !isDone(r)), fin = state.settlements.filter(isDone);
+    const sec = (t, n, c) => `<div style="margin:14px 0 8px; font-size:0.88rem; font-weight:bold; color:${c};">${t} ${n}건</div>`;
+    area.innerHTML = head + '<div id="settle-todo"></div>' + monthSummaryHtml()
+        + (doing.length ? sec('⏳ 수령 진행 중인 정산', doing.length, '#d35400') + doing.map(cardOf).join('') : '')
+        + (fin.length ? `<details class="st-fin"${histFinOpen ? ' open' : ''} ontoggle="if (event.target === this) Settle.histFinToggle(this.open)"><summary>✅ 모두 수령한 정산 <b>${fin.length}건</b></summary><div style="padding-top:8px;">${fin.map(cardOf).join('')}</div></details>` : '');
+    renderTodo();
+}
+const histOpen = new Set(); let histFinOpen = false;                 // 펼친 상태 (다시 그려도 유지)
+function histToggle(rid, on) { if (on) histOpen.add(rid); else histOpen.delete(rid); }
+function histFinToggle(on) { histFinOpen = !!on; }
+function histProgHtml(rc) {
+    const done = rc.filter(x => x.received).length, left = rc.filter(x => !x.received).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+    return `<div style="display:flex; justify-content:space-between; gap:8px;"><span style="color:${left ? '#7f8c8d' : '#27ae60'};">수령 확인 ${done}/${rc.length}</span><span style="color:${left ? '#d35400' : '#27ae60'}; font-weight:bold;">${left ? '남은 금액 ' + fmt(left) : '✅ 전원 수령'}</span></div><div class="hist-bar"><i style="width:${rc.length ? Math.round(done / rc.length * 100) : 0}%"></i></div>`;
+}
+
+// ── 아직 안 받은 사람: 여러 정산의 미수령 금액을 사람별로 합쳐서 보여주고, [수령] 한 번으로 모두 처리 ──
+let todoQ = '', todoLast = null;                                      // 검색어 / 방금 처리한 것 (되돌리기용)
+function todoPeople() {
+    const m = {};
+    (state.settlements || []).forEach(r => recipientsOf(r).forEach(x => {
+        if (x.received || !(Number(x.amount) > 0)) return;
+        const k = sid(x.userId !== undefined && x.userId !== null ? 'u' + x.userId : 'n' + x.name);
+        (m[k] = m[k] || { k: k, name: x.name, server: x.server, sum: 0, list: [] });
+        m[k].sum += Number(x.amount); m[k].list.push({ r: r, key: x._key, amount: Number(x.amount) });
+    }));
+    return Object.values(m).sort((a, b) => koCmp(a.name, b.name));
+}
+function renderTodo() {
+    const box = $('settle-todo');
+    if (!box) return;
+    const all = todoPeople(), total = all.reduce((t, p) => t + p.sum, 0);
+    const undo = todoLast ? `<div class="todo-undo"><span>✅ ${esc(todoLast.text)}</span><button onclick="Settle.todoUndo()">되돌리기</button></div>` : '';
+    if (!all.length) { box.innerHTML = undo + '<div style="padding:12px; text-align:center; background:#eafaf1; border:1px solid #a9dfbf; border-radius:8px; color:#1e8449; font-weight:bold; font-size:0.88rem; margin-bottom:8px;">✅ 모두 수령했습니다</div>'; return; }
+    const had = document.activeElement && document.activeElement.id === 'settle-todo-q';
+    box.innerHTML = undo + `<div class="todo"><div class="todo-h"><span>⏳ 아직 안 받은 사람 <b>${all.length}명</b></span><b>${fmt(total)} ${UNIT}</b></div>
+        <input type="search" id="settle-todo-q" value="${esc(todoQ)}" placeholder="🔎 이름 찾기" oninput="Settle.todoSearch(this.value)">
+        <div id="settle-todo-list">${todoRows(all)}</div></div>`;
+    if (had) { const q = $('settle-todo-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+function todoRows(all) {
+    const q = todoQ.replace(/\s+/g, '').toLowerCase(), l = all.filter(p => !q || String(p.name).replace(/\s+/g, '').toLowerCase().includes(q));
+    if (!l.length) return '<p style="padding:12px; margin:0; text-align:center; color:#95a5a6; font-size:0.84rem;">찾는 이름이 미수령 목록에 없습니다.</p>';
+    return l.map(p => `<div class="todo-row"><span class="n"><b>${esc(p.name)}</b>${serverBadge(p.server)}<br><span class="sub">${p.list.map(i => dayLab(i.r.createdAt) + ' 정산' + (p.list.length > 1 ? ' ' + fmt(i.amount) : '')).join(' + ')}</span></span><b class="amt">${fmt(p.sum)}</b><button onclick="Settle.receivePerson('${p.k}')">수령</button></div>`).join('');
+}
+function todoSearch(v) { todoQ = String(v || ''); const l = $('settle-todo-list'); if (l) l.innerHTML = todoRows(todoPeople()); }
+
+// 수령 저장 (여러 명을 한 번에). 그 사이 취소된 정산에는 쓰지 않음
+let recvBusy = false;
+async function saveReceived(targets, on) {                            // targets: [{ r, key }]
+    if (recvBusy) return false;
+    recvBusy = true;
+    try {
+        const rs = Array.from(new Set(targets.map(t => t.r))), alive = {};
+        await Promise.all(rs.map(async r => { alive[r.id] = (await db.ref('boss_settlement/' + r.id + '/createdAt').once('value')).val() != null; }));
+        if (rs.some(r => !alive[r.id])) { alert('다른 관리자가 취소한 정산이 포함되어 있습니다. 목록을 새로 불러옵니다.'); recvBusy = false; await showHistory(); return false; }
+        const at = on ? nowIso() : null, up = {};
+        targets.forEach(t => { const b = 'boss_settlement/' + t.r.id + '/recipients/' + t.key; up[b + '/received'] = !!on; up[b + '/receivedAt'] = at; });
+        await db.ref().update(up);
+        targets.forEach(t => { const x = t.r.recipients[t.key]; x.received = !!on; if (at) x.receivedAt = at; else delete x.receivedAt; });
+        return true;
+    } catch (e) { alert('❌ 저장 실패: ' + e.message); return false; } finally { recvBusy = false; }
+}
+async function receivePerson(k) {
+    if (recvBusy || !(await requireManage())) return;
+    const p = todoPeople().find(x => x.k === k);
+    if (!p) return;
+    const ts = p.list.map(i => ({ r: i.r, key: i.key }));
+    if (await saveReceived(ts, true)) { todoLast = { text: p.name + ' ' + fmt(p.sum) + ' ' + UNIT + ' 수령 처리', ts: ts }; renderHistory(); }
+}
+async function receiveAll(rid) {
+    if (recvBusy || !(await requireManage())) return;
+    const r = state.settlements.find(x => sid(x.id) === rid);
+    if (!r) return;
+    const left = recipientsOf(r).filter(x => !x.received), sum = left.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+    if (!left.length || !confirm(`${new Date(r.createdAt).toLocaleDateString('ko-KR')} 정산에서 아직 안 받은 ${left.length}명 (${fmt(sum)} ${UNIT})을 모두 "수령"으로 처리할까요?`)) return;
+    const ts = left.map(x => ({ r: r, key: x._key }));
+    if (await saveReceived(ts, true)) { todoLast = { text: left.length + '명 ' + fmt(sum) + ' ' + UNIT + ' 수령 처리', ts: ts }; renderHistory(); }
+}
+async function todoUndo() {
+    if (!todoLast || recvBusy || !(await requireManage())) return;
+    if (await saveReceived(todoLast.ts, false)) { todoLast = null; renderHistory(); }
+}
+async function openSettlement(rid) {                                  // 보관함의 정산 완료 묶음 → 그 정산의 수령 현황으로 이동
+    if (!canManage()) return;
+    histOpen.add(rid); histFinOpen = true;
+    await showHistory();
+    const el = $('settle-hist-' + rid);
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else if (!el) alert('최근 30건보다 오래된 정산이라 목록에 없습니다.');
 }
 
 async function toggleReceived(rid, key, checked) {
@@ -4419,13 +4594,14 @@ async function toggleReceived(rid, key, checked) {
     const realKey = Object.keys(r.recipients).find(k => sid(k) === key);
     if (!realKey) return;
     try {
-        await db.ref('boss_settlement/' + r.id + '/recipients/' + realKey + '/received').set(!!checked);
-        r.recipients[realKey].received = !!checked;
+        if (!(await saveReceived([{ r: r, key: realKey }], checked))) { renderHistory(); return; }
+        todoLast = null;
         const rc = recipientsOf(r);
         const el = $('settle-hist-prog-' + rid);
-        if (el) el.textContent = '수령 확인 ' + rc.filter(x => x.received).length + '/' + rc.length;
+        if (el) el.innerHTML = histProgHtml(rc);
+        renderTodo();
         const row = ((cb) => cb && cb.closest && cb.closest('[data-hrow]'))(Array.from(document.querySelectorAll('[data-hrow="' + rid + '"] input[data-hk]')).find(e => e.dataset.hk === key));
-        if (row) row.dataset.recv = checked ? '1' : '0';
+        if (row) { row.dataset.recv = checked ? '1' : '0'; const wh = row.querySelector('.when'); if (wh) wh.textContent = checked ? dayLab(nowIso()) : ''; }
         histFilter(rid, (document.getElementById('hflt-' + rid) || {}).dataset ? document.getElementById('hflt-' + rid).dataset.mode || 'all' : 'all');
     } catch (e) { alert('❌ 저장 실패: ' + e.message); renderHistory(); }
 }
@@ -6249,7 +6425,8 @@ window.Settle = {
     showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
-    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
+    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
+    rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
