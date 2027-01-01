@@ -1435,11 +1435,13 @@ function ensureItemPrices() {                                                   
     });
 }
 // 같은 이름의 아이템이 가장 최근에 팔린 금액 → { price, at } (없으면 null). 낙찰자는 알려주지 않음
-function lastSaleOf(name) {
-    const k = tagKey(name); let best = null;
-    state.storage.forEach(i => { if (i.sold && Number(i.bidPrice) > 0 && tagKey(i.itemName) === k && (!best || String(soldDay(i)) > String(soldDay(best)))) best = i; });
-    return best ? { price: Number(best.bidPrice), at: soldDay(best) } : null;
+function recentSales(name, n) {                                                       // 최근에 팔린 순서로 n건
+    const k = tagKey(name);
+    return state.storage.filter(i => i.sold && Number(i.bidPrice) > 0 && tagKey(i.itemName) === k)
+        .sort((a, b) => String(soldDay(b)).localeCompare(String(soldDay(a))) || String(b.soldAt || '').localeCompare(String(a.soldAt || '')))
+        .slice(0, n).map(i => ({ price: Number(i.bidPrice), at: soldDay(i) }));
 }
+function lastSaleOf(name) { return recentSales(name, 1)[0] || null; }
 const lastSaleHtml = (name) => { const l = lastSaleOf(name); return l ? `📌 지난 판매 금액 <b>${fmt(l.price)} ${UNIT}</b> <span style="font-weight:normal; color:#95a5a6;">(${dayLab(l.at)})</span>` : ''; };
 const priceOf = (name) => { const t = state.itemPrices[tagKey(name)]; return t ? t.price : 0; };
 let catRulesOn = false;
@@ -1565,7 +1567,7 @@ function renderStorage() {
     viewerSync();
     renderBidBar(); renderBidAdmin();
     acts.innerHTML = (isAdmin ? actBtn('👤 담당자 설정', 'Settle.openManagers()', '#8e44ad') + actBtn('🏷️ 분류 설정', 'Settle.openCatSettings()', '#8e44ad') : '')
-                   + (mg ? actBtn('💰 입찰/판매', 'Settle.openAuction()', '#e67e22') : '')
+                   + (mg ? actBtn('🏆 낙찰', 'Settle.openAuction()', '#e67e22') : '')
                    + (isAdmin ? actBtn('🙋 입찰 신청' + (pendingBids().length ? ' (' + pendingBids().length + ')' : ''), 'Settle.bidAdminToggle()', '#e67e22') : '');
     fil.innerHTML =
         '<div class="st-fil"><span class="lb">상태</span>' + chip('전체', state.stFilter === 'all', '#5D6D7E', "Settle.setStorageFilter('all')")
@@ -1616,7 +1618,7 @@ function renderStorage() {
         const sold = !!it.sold;
         const btns = [];
         if (isAdmin && !sold && bidsOfItem(it.id).length) btns.push(actBtn('🙋 입찰 ' + bidsOfItem(it.id).length + '건', `Settle.openBidAdmin('${k}')`, '#d35400'));
-        if (mg && !sold) btns.push(actBtn('💰 입찰', `Settle.openAuction('${k}')`, '#e67e22'));
+        if (mg && !sold) btns.push(actBtn('🏆 낙찰', `Settle.openAuction('${k}')`, '#e67e22'));
         if (mg && !sold) btns.push(actBtn('🗑️', `Settle.deleteStorage('${k}')`, '#e74c3c'));
         if (mg && sold && !it.settledId) btns.push(actBtn('↩️ 판매 취소', `Settle.unsell('${k}')`, '#7f8c8d'));
         return `
@@ -1842,7 +1844,7 @@ async function deleteUndelivered(pk, k) {
 }
 
 
-// ── 입찰/판매 ─────────────────────────────────────────────
+// ── 낙찰 처리 (관리자·담당자) ─────────────────────────────────────────────
 function openAuction(preId) {
     if (!canManage()) return;
     const pending = state.storage.filter(i => !i.sold);
@@ -1850,23 +1852,42 @@ function openAuction(preId) {
     const buyers = getUsers().slice().sort((a, b) => koCmp(a.name, b.name));
     const lab = 'font-size:0.85rem; font-weight:bold; color:#555; display:block; margin:10px 0 4px;';
     showModal(`
-        <h3 style="margin:0 0 6px; color:#2c3e50;">💰 입찰/판매 등록</h3>
+        <h3 style="margin:0 0 6px; color:#2c3e50;">🏆 낙찰 처리</h3>
         <label style="${lab}">아이템</label>
-        <select id="settle-au-item" style="${inputStyle}">
+        <select id="settle-au-item" onchange="Settle.auRef()" style="${inputStyle}">
             ${pending.map(i => `<option value="${esc(sid(i.id))}"${sid(i.id) === sid(preId) ? ' selected' : ''}>${esc(i.itemName)} (${esc(i.date)} ${esc(i.bossName)})</option>`).join('')}
         </select>
         <label style="${lab}">낙찰가 (${UNIT})</label>
-        <input type="number" id="settle-au-price" min="1" step="1" placeholder="예: 800" style="${inputStyle}">
+        <div id="settle-au-ref"></div>
+        <input type="number" id="settle-au-price" min="1" step="1" inputmode="numeric" placeholder="낙찰 금액" oninput="this.dataset.auto=''" style="${inputStyle}">
         <label style="${lab}">낙찰자</label>
         <select id="settle-au-buyer" style="${inputStyle}">
             <option value="">낙찰자 선택</option>
             ${buyers.map(u => `<option value="${Number(u.id)}">${esc(u.name)}</option>`).join('')}
         </select>
         <div style="display:flex; gap:8px; margin-top:16px;">
-            ${actBtn('✅ 판매 확정', 'Settle.confirmAuction()', '#e67e22').replace('padding:6px 11px', 'flex:1; padding:11px')}
+            ${actBtn('✅ 낙찰 확정', 'Settle.confirmAuction()', '#e67e22').replace('padding:6px 11px', 'flex:1; padding:11px')}
             ${actBtn('취소', 'Settle.closeModal()', '#95a5a6').replace('padding:6px 11px', 'flex:1; padding:11px')}
         </div>`);
+    auRef();
 }
+// 고른 아이템의 참고 금액: 같은 이름 아이템의 최근 판매 3건 + 기준가 + (관리자만) 신청 중인 최고 금액
+function auRef() {
+    const box = $('settle-au-ref'), inp = $('settle-au-price'), sel = $('settle-au-item');
+    if (!box || !inp || !sel) return;
+    if (inp.dataset.auto) { inp.value = ''; inp.dataset.auto = ''; }                    // 다른 아이템으로 바꾸면, 버튼으로 넣었던 앞 아이템의 금액은 비움 (직접 적은 금액은 그대로)
+    const it = stById(sel.value);
+    if (!it) { box.innerHTML = ''; return; }
+    const past = recentSales(it.itemName, 3), pr = priceOf(it.itemName);
+    const top = isAdmin ? Math.max(0, ...bidsOfItem(it.id).map(b => Math.floor(Number(b.amount)) || 0)) : 0;
+    const row = (t, v, c) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:3px 0; color:${c};"><span>${t}</span><button type="button" class="bid-use" onclick="Settle.auUse(${v})">이 금액 넣기</button></div>`;
+    box.innerHTML = `<div style="margin-bottom:7px; padding:7px 10px; border-radius:7px; background:#eef6fc; font-size:0.86rem;">
+        ${past.length ? past.map((l, i) => row(`${i ? '그 전 판매' : '📌 지난 판매 금액'} <b>${fmt(l.price)} ${UNIT}</b> <span style="color:#95a5a6;">(${dayLab(l.at)})</span>`, l.price, i ? '#7f8c8d' : '#2471a3')).join('') : '<div style="color:#7f8c8d; padding:3px 0;">📌 지난 판매 기록이 없는 아이템입니다.</div>'}
+        ${pr ? row(`💎 기준가 <b>${fmt(pr)} ${UNIT}</b>`, pr, '#d35400') : ''}
+        ${top ? row(`🙋 신청 중 최고 금액 <b>${fmt(top)} ${UNIT}</b>`, top, '#c0392b') : ''}
+    </div>`;
+}
+function auUse(v) { const i = $('settle-au-price'); if (i) { i.value = v; i.dataset.auto = '1'; } }
 
 async function confirmAuction() {
     const k = $('settle-au-item').value;
@@ -1878,6 +1899,8 @@ async function confirmAuction() {
     if (!buyer)         { alert('낙찰자를 선택하세요.'); return; }
     if (!(await requireManage())) return;
     if (it.sold)        { alert('이미 판매된 아이템입니다.'); return; }
+    const last = lastSaleOf(it.itemName);
+    if (last && price > last.price * 10 && !confirm(`지난 판매 금액(${fmt(last.price)} ${UNIT})보다 10배 넘게 큽니다.\n입력한 금액: ${fmt(price)} ${UNIT}\n이대로 낙찰할까요?`)) return;      // 0을 더 붙인 실수 방지
     try {
         await db.ref('boss_storage/' + it.id).update({ sold: true, bidPrice: price, buyer: buyer.name, buyerId: Number(buyer.id), soldAt: nowIso() });
         closeModal();
@@ -1901,7 +1924,7 @@ async function openManagers() {
     const list = getUsers().slice().sort((a, b) => koCmp(a.name, b.name));
     showModal(`
         <h3 style="margin:0 0 4px; color:#2c3e50;">👤 보관함 담당자 설정</h3>
-        <p style="font-size:0.8rem; color:#7f8c8d; margin:0 0 10px;">담당자가 아이템을 획득하면 전달완료(보관함 등록)가 자동 처리되고, 담당자는 전달 확인·입찰·정산을 직접 처리할 수 있습니다.</p>
+        <p style="font-size:0.8rem; color:#7f8c8d; margin:0 0 10px;">담당자가 아이템을 획득하면 전달완료(보관함 등록)가 자동 처리되고, 담당자는 전달 확인·낙찰·정산을 직접 처리할 수 있습니다.</p>
         <input type="text" id="settle-mgr-search" placeholder="이름 검색" oninput="Settle.filterManagerRows()" style="${inputStyle} margin-bottom:8px;">
         <div id="settle-mgr-list" style="max-height:46vh; overflow-y:auto; border:1px solid #eee; border-radius:8px;">
             ${list.map(u => `<label class="settle-mgr-row" data-name="${esc(u.name)}" style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #f3f3f3; cursor:pointer;">
@@ -6560,7 +6583,7 @@ window.Settle = {
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, pastCardToggle, pastPick, pastToggle, pastItems, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
-    bidCardTap, calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
+    auRef, auUse, bidCardTap, calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
     rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
