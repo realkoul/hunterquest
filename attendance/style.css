@@ -345,6 +345,33 @@
 }
 
 /* ============================================================
+   💸 복구비 관리: 접이식 목록 · 배정 달력의 미등록 스케줄 칸
+   ============================================================ */
+.pc-only { display: none; }
+.rb-acc > summary, .rb-grp > summary, .rb-row > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rb-acc > summary::-webkit-details-marker, .rb-grp > summary::-webkit-details-marker, .rb-row > summary::-webkit-details-marker { display: none; }
+.rb-acc > summary { min-height: 30px; flex-wrap: wrap; justify-content: flex-start; }
+.rb-acc > summary::before, .rb-grp > summary::before, .rb-row > summary::before { content: '▶'; font-size: 0.68rem; color: #95a5a6; flex: none; }
+.rb-acc[open] > summary::before, .rb-grp[open] > summary::before, .rb-row[open] > summary::before { content: '▼'; }
+.rb-acc-t { font-weight: bold; color: #2c3e50; font-size: 1rem; }
+.rb-acc-sub { font-size: 0.8rem; color: #7f8c8d; margin-left: auto; }
+.rb-now { padding: 11px 13px; border-radius: 10px; margin: 8px 0 10px; }
+.rb-now > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.rb-now b { font-size: 1.02rem; } .rb-now span { font-size: 0.8rem; color: #7f8c8d; }
+.rb-now.todo { background: #fdf0ed; border: 1.5px solid #e6a99c; } .rb-now.todo b { color: #b03a2e; }
+.rb-now.done { background: #eafaf1; border: 1.5px solid #a9dfbf; } .rb-now.done b { color: #1e8449; }
+.rb-now-names { margin-top: 5px; font-size: 0.9rem; font-weight: bold; color: #2c3e50; line-height: 1.6; }
+.rb-grp { border: 1px solid #e0e0e0; border-left: 4px solid var(--c); border-radius: 8px; margin-bottom: 8px; overflow: hidden; background: white; }
+.rb-grp > summary { padding: 10px 12px; background: #f8f9fa; font-size: 0.9rem; color: #2c3e50; min-height: 42px; }
+.rb-grp > summary > span:first-of-type { flex: 1; } .rb-grp > summary b { color: var(--c); } .rb-grp-sum { font-size: 0.82rem; color: #7f8c8d; }
+.rb-row { border-top: 1px solid #f0f0f0; }
+.rb-row > summary { padding: 9px 12px; min-height: 44px; } .rb-row > summary:hover { background: #f8fafc; } .rb-row[open] { background: #fbfcfd; }
+.rb-row-main { flex: 1; min-width: 0; color: #2c3e50; } .rb-row-cnt { display: inline-block; margin-left: 8px; font-size: 0.82rem; color: #7f8c8d; }
+.rb-row-side { text-align: right; flex: none; color: #2980b9; } .rb-row-when { display: block; font-size: 0.72rem; color: #aaa; }
+.assign-extra { padding: 6px 4px; border: 1.5px dashed #b0bec5; border-radius: 6px; text-align: center; background: #fcfcfd; color: #5d6d7e; }
+.assign-extra button { margin-top: 3px; padding: 4px 10px; border: 1px solid #2980b9; border-radius: 12px; background: white; color: #2980b9; font-size: 0.72rem; font-weight: bold; cursor: pointer; }
+
+/* ============================================================
    👆 손가락으로 누르기 쉽게: 휴대폰·태블릿에서 작은 버튼의 높이를 키움 (글자 크기·색·배치는 그대로)
    ============================================================ */
 @media (max-width: 1023px) {
@@ -382,6 +409,9 @@
 
     /* 출석 체크: 왼쪽 = 지금 할 일(보스·내 이름·오늘 스케줄) / 오른쪽 = 드랍 기록·전체 명단 */
     #tab-attendance.active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    .pc-only { display: inline-block; }
+    #weekly-schedule-image-section { grid-column: 1 / -1; }                 /* 서버 스케줄 이미지는 두 단에 걸쳐 크게 */
+    #weekly-schedule-image-section.pc-folded #weekly-schedule-image-container { display: none; }
     .pc-col { min-width: 0; }
     .pc-col-side { padding-top: 14px; }
     #attendance-table { margin-top: 0; }
@@ -396,6 +426,12 @@
     #reimb-pane-user:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; }
     #reimb-pane-user > .card { border-bottom: none; }
     #reimb-pane-user > .card:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; }
+
+    /* 복구비 관리: 왼쪽 = 확인할 신청 / 오른쪽 = 지급 대기·요약 / 맨 아래 = 순위 */
+    #reimb-pane-admin:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; align-items: start; }
+    #reimb-pane-admin > #rb-check-card { grid-column: 1; grid-row: 1 / span 2; border-bottom: none; }
+    #reimb-pane-admin > #rb-acc-open, #reimb-pane-admin > #rb-acc-sum { grid-column: 2; }
+    #reimb-pane-admin > #rb-rank-card { grid-column: 1 / -1; grid-row: 3; border-top: 1px solid #f0f0f0; }
 
     /* 아이템/정산: 왼쪽 = 보관함 / 오른쪽 = 내 분배금 + 정산 */
     #settle-pane-items:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: auto 1fr; align-items: start; }
@@ -430,4 +466,7 @@
     #tab-schedules .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
     #tab-schedules .boss-item { padding: 9px 8px; display: block; }
     #tab-schedules .boss-time { display: block; font-size: 0.78rem; margin-bottom: 2px; }
+}
+@media (min-width: 1600px) {
+    .container { max-width: min(1800px, calc(100vw - 48px)); }              /* 큰 모니터에서는 화면과 이미지를 더 넓게 */
 }

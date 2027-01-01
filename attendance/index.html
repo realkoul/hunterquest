@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>헌터혈맹 출석관리 v2.0</title>
     <!-- 🔖 버전: 파일을 바꿔 올릴 때마다 이 번호와 아래 ?v= 번호를 함께 바꾸면 모든 기기가 바로 새 파일을 받음 -->
-    <meta name="app-version" content="2027.01.01-2">
-    <link rel="stylesheet" href="style.css?v=2027.01.01-2">
+    <meta name="app-version" content="2027.01.01-3">
+    <link rel="stylesheet" href="style.css?v=2027.01.01-3">
 </head>
 <body>
 <!-- 이미지 원본 크기 모달 (container 바깥 — 모바일 position:fixed 클리핑 버그 방지) -->
@@ -91,14 +91,13 @@
     
     <!-- Tab 1: 출석 체크 -->
     <div id="tab-attendance" class="tab-content active">
-      <div class="pc-col pc-col-main"><!-- PC 왼쪽 단: 보스 · 내 이름 · 내 출석 · 오늘 스케줄 (좁은 화면에서는 그대로 위에서 아래로) -->
-
         <!-- 이번 주 서버 스케줄 이미지 -->
         <div id="weekly-schedule-image-section" style="padding:14px 18px 0; display:none;">
             <div style="background:white; border-radius:10px; border:1px solid #e0e0e0; overflow:hidden;">
                 <div style="padding:8px 12px; background:#f8f9fa; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
                     <span style="font-size:0.85rem; font-weight:bold; color:#2c3e50;">🗓️ 이번 주 서버 스케줄</span>
                     <div style="display:flex; gap:5px;">
+                        <button id="sch-img-fold" class="pc-only" onclick="toggleScheduleImageFold()" style="padding:4px 10px; border-radius:5px; border:1.5px solid #bdc3c7; background:white; color:#5d6d7e; font-size:0.75rem; font-weight:bold; cursor:pointer;">▲ 접기</button>
                         <button onclick="switchScheduleImageServer('jingir')" id="sch-img-tab-jingir" style="padding:4px 10px; border-radius:5px; border:1.5px solid #3498db; background:#3498db; color:white; font-size:0.75rem; font-weight:bold; cursor:pointer;">진기르</button>
                         <button onclick="switchScheduleImageServer('pandora')" id="sch-img-tab-pandora" style="padding:4px 10px; border-radius:5px; border:1.5px solid #9b59b6; background:white; color:#9b59b6; font-size:0.75rem; font-weight:bold; cursor:pointer;">판도라</button>
                         <button onclick="switchScheduleImageServer('support')" id="sch-img-tab-support" style="padding:4px 10px; border-radius:5px; border:1.5px solid #27ae60; background:white; color:#27ae60; font-size:0.75rem; font-weight:bold; cursor:pointer;">지원</button>
@@ -107,6 +106,8 @@
                 <div id="weekly-schedule-image-container" style="padding:8px;"></div>
             </div>
         </div>
+
+      <div class="pc-col pc-col-main"><!-- PC 왼쪽 단: 보스 · 내 이름 · 내 출석 · 오늘 스케줄 (좁은 화면에서는 그대로 위에서 아래로) -->
 
         <!-- 상단: 내 이름 + 현재 보스 나란히 -->
         <div style="padding:14px 18px 0;">
@@ -943,9 +944,9 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 })();
 </script>
-<script src="config.js?v=2027.01.01-2"></script>
-<script src="app.js?v=2027.01.01-2"></script>
-<script src="settlement.js?v=2027.01.01-2"></script>
+<script src="config.js?v=2027.01.01-3"></script>
+<script src="app.js?v=2027.01.01-3"></script>
+<script src="settlement.js?v=2027.01.01-3"></script>
 
 
 </body>

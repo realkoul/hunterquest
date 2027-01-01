@@ -4586,40 +4586,30 @@ const rbCntText = (o) => '복구 ' + fmt(o.recoveryCnt) + '회 · 축복 ' + fmt
 
 // 관리자 화면 (복구비 탭 > [복구비 관리]): 전체 신청 목록 · 확정/반려/지급 · 단가 · 주간 지급 요약
 function rbBuildAdmin() {
+    const acc = (id, title, body, open) => `<details class="card rb-acc" id="${id}"${open ? ' open' : ''}><summary><span class="rb-acc-t">${title}</span><span class="rb-acc-sub" id="${id}-sub"></span></summary><div style="padding-top:12px;">${body}</div></details>`;
     $('reimb-pane-admin').innerHTML = `
-    <div class="card">
-        <h2 style="font-size:1.05rem; margin:0 0 4px;">💸 복구비 관리</h2>
-        <p style="font-size:0.8rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">전체 신청을 확인하고 확정·지급 처리합니다. 확정하면 횟수 수정이 잠기고 증빙 사진은 삭제됩니다.</p>
+    <div class="card" id="rb-check-card">
+        <h2 style="font-size:1.05rem; margin:0 0 8px;">📬 누가 신청했나 · 확인할 신청</h2>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
             <label style="font-weight:bold; color:#2c3e50;">주차:</label>
-            <select id="rb-week" onchange="Settle.rbLoadWeek()" style="width:auto; margin:0; padding:9px 12px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.88rem; font-weight:bold;"></select>
+            <select id="rb-week" onchange="Settle.rbLoadWeek()" style="width:auto; max-width:100%; margin:0; padding:9px 12px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.88rem; font-weight:bold;"></select>
+            <span id="rb-week-state" style="font-size:0.78rem;"></span>
         </div>
-        <div id="rb-price-line" style="font-size:0.82rem; color:#7f8c8d;"></div>
+        <div id="rb-other-pending"></div>
+        <div id="rb-list"></div>
+        <div id="rb-price-line" style="font-size:0.82rem; color:#7f8c8d; margin-top:10px;"></div>
+        <p style="font-size:0.76rem; color:#95a5a6; margin:4px 0 0; line-height:1.5;">이름을 누르면 증빙 사진과 [확정]·[반려] 버튼이 펼쳐집니다. 확정하면 횟수 수정이 잠기고 증빙 사진은 삭제됩니다.</p>
     </div>
-    <div class="card" id="rb-rank-card">
-        <h3 style="margin:0 0 4px; color:#2c3e50; font-size:1rem;">🏆 누가 얼마 받았나 · 순위 · 못 받은 사람</h3>
-        <p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정된 복구비 기준이에요. 위의 주차 선택과 상관없이 기간을 따로 고릅니다. (보기만 하는 화면이라 여기서 바꾸는 건 없어요)</p>
+    ${acc('rb-acc-open', '📌 지급을 기다리는 신청 (모든 주)', `<p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정됐지만 아직 지급하지 않은 신청과 확인 대기 신청을 주차와 상관없이 모아서 보여줍니다. [이 주 열기]를 누르면 그 주의 신청 내역으로 이동해서 지급 처리할 수 있어요.</p><div id="rb-open-all"></div>`)}
+    ${acc('rb-acc-sum', '🧾 이 주차 지급 요약', '<div id="rb-summary"></div>')}
+    ${acc('rb-rank-card', '🏆 누가 얼마 받았나 · 순위 · 못 받은 사람', `<p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정된 복구비 기준이에요. 주차 선택과 상관없이 기간을 따로 고릅니다. (보기만 하는 화면이라 여기서 바꾸는 건 없어요)</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="rb-rank-tabs"></div>
         <div id="rb-rank-body"></div>
         <div id="rb-person" style="margin-top:14px; padding-top:12px; border-top:2px dashed #d5d8dc;">
             <h4 style="margin:0 0 6px; color:#2c3e50; font-size:0.95rem;">👤 사람별 지급 이력</h4>
             <select id="rb-person-sel" onchange="Settle.rbPersonPick(this.value)" style="width:100%; margin:0 0 8px; padding:9px 12px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.9rem; font-weight:bold;"></select>
             <div id="rb-person-body"></div>
-        </div>
-    </div>
-    <div class="card">
-        <h3 style="margin:0 0 4px; color:#2c3e50; font-size:1rem;">📌 지급을 기다리는 신청 (모든 주)</h3>
-        <p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정됐지만 아직 지급하지 않은 신청과 확인 대기 신청을 주차와 상관없이 모아서 보여줍니다. [이 주 열기]를 누르면 그 주의 신청 내역으로 이동해서 지급 처리할 수 있어요.</p>
-        <div id="rb-open-all"></div>
-    </div>
-    <div class="card">
-        <h3 style="margin:0 0 12px; color:#2c3e50; font-size:1rem;">📋 이 주차 신청 내역 (전체)</h3>
-        <div id="rb-list"></div>
-    </div>
-    <div class="card">
-        <h3 style="margin:0 0 12px; color:#2c3e50; font-size:1rem;">🧾 주간 지급 요약</h3>
-        <div id="rb-summary"></div>
-    </div>`;
+        </div>`)}`;
 }
 
 // 사용자 화면 (복구비 탭): 내가 받을 돈 · 신청하기 · 내 신청 내역
@@ -4694,6 +4684,7 @@ function reimbSegSync() {                                          // 관리자 
     const bar = $('reimb-seg-bar');
     if (!bar) return;
     bar.style.display = isAdmin ? '' : 'none';
+    if (isAdmin) rbLoadOpenAll(false);                      // [복구비 관리] 버튼에 확인 안 한 신청 개수를 보여 주려고 미리 읽음 (1분 안에는 다시 읽지 않음)
     if (!isAdmin && rb.pane === 'admin') showReimbPane('user');
     else if (isAdmin && rb.pane === 'admin') { rbRenderPriceLine(); rbRender(); }
 }
@@ -4781,8 +4772,9 @@ async function rbLoadOpenAll(force) {
 }
 function rbRenderOpenAll() {
     const box = $('rb-open-all');
-    if (!box) return;
     const o = rb.openAll;
+    if (o.at) rbRenderPendingAlert(Object.assign({}, o.weeks, rb.week && rb.inited ? { [rb.week]: rb.requests } : {}));
+    if (!box) return;
     if (o.busy && !o.at) { box.innerHTML = '<div style="padding:10px; text-align:center; color:#7f8c8d; font-size:0.86rem;">⏳ 모든 주의 신청을 불러오는 중…</div>'; return; }
     if (o.err && !o.at) { box.innerHTML = `<div style="padding:10px; text-align:center; color:#c0392b; font-size:0.86rem;">❌ 불러오지 못했습니다: ${esc(o.err)} ${actBtn('🔄 다시 시도', 'Settle.rbLoadOpenAll(true)', '#5D6D7E')}</div>`; return; }
     const weeks = Object.assign({}, o.weeks);
@@ -4793,6 +4785,8 @@ function rbRenderOpenAll() {
         if (list.length) rows.push({ wk: wk, unpaidCnt: unpaid.length, unpaid: unpaid.reduce((t, r) => t + rbAmount(r), 0), pendCnt: pend.length, pend: pend.reduce((t, r) => t + rbAmount(r), 0), names: Array.from(new Set(list.map(r => r.name))) });
     });
     const tU = rows.reduce((t, x) => t + x.unpaid, 0), cU = rows.reduce((t, x) => t + x.unpaidCnt, 0), tP = rows.reduce((t, x) => t + x.pend, 0), cP = rows.reduce((t, x) => t + x.pendCnt, 0);
+    const subO = $('rb-acc-open-sub');
+    if (subO) subO.textContent = cU || cP ? `미지급 ${cU}건 · 확인 대기 ${cP}건` : '없음';
     const byUser = {};
     Object.keys(weeks).forEach(wk => (weeks[wk] || []).filter(r => rbUnresolved(r) && r.status === 'approved').forEach(r => { byUser[r.name] = (byUser[r.name] || 0) + rbAmount(r); }));
     const users = Object.keys(byUser).sort((a, b) => byUser[b] - byUser[a]);
@@ -4820,7 +4814,7 @@ function rbOpenWeekFor(key) {                                  // 주차 선택�
     }
     sel.value = key;
     rbLoadWeek();
-    const list = $('rb-list');
+    const list = $('rb-check-card');
     if (list && list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -5122,7 +5116,7 @@ function rbRemoveShot(id) {
 
 function rbLoadWeek() {
     rb.week = $('rb-week').value;
-    rb.open.clear();
+    rb.open.clear(); rbRowOpen.clear();
     if (rb.weekRef && rb.weekCb) rb.weekRef.off('value', rb.weekCb);      // 내 구독만 해제 (같은 주차를 보는 사용자 탭 구독은 유지)
     const key = rb.week;
     const ref = db.ref('boss_reimburse/' + key);
@@ -5256,7 +5250,7 @@ function rbStatusBadge(r) {
     return badge('⏳ 확인 대기', '#e67e22');
 }
 
-function rbCardHtml(r, mode) {
+function rbCardHtml(r, mode, bare) {                       // bare: 접이식 줄 안에 넣을 때 (이름·상태는 줄에 이미 있으므로 생략)
     const adminView = mode === 'admin';
     const k = sid(r.id);
     const amount = rbAmount(r);
@@ -5281,9 +5275,9 @@ function rbCardHtml(r, mode) {
     const shotsLine = adminView ? rbShotsLine(r) : '';
     const weekTag = adminView ? '' : `<div style="font-size:0.74rem; color:#7f8c8d; margin-bottom:4px;">📅 ${esc(rbWeekName(r._week || ''))}</div>`;
     return `
-    <div style="background:white; border:2px solid ${border}; border-radius:10px; padding:12px; margin-bottom:10px;">
+    <div style="${bare ? 'padding:0 12px 12px;' : `background:white; border:2px solid ${border}; border-radius:10px; padding:12px; margin-bottom:10px;`}">
         ${weekTag}
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:${bare ? 'none' : 'flex'}; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
             <div style="font-weight:bold; color:#2c3e50;">${esc(r.name)}${isMine && adminView ? ' <span style="padding:1px 6px; background:#ffc107; color:#333; border-radius:4px; font-size:0.72rem;">⭐ 나</span>' : ''}</div>
             ${rbStatusBadge(r)}
         </div>
@@ -5303,21 +5297,64 @@ function rbCardHtml(r, mode) {
     </div>`;
 }
 
-function rbRender() {                                      // 관리자: 이 주차 전체 신청
+// 관리자: 이 주차 신청을 "할 일" 순서로 묶어 보여줌 — 확인 안 한 신청 → 확정했지만 지급 전 → 지급 완료 → 반려 → 아직 신청 안 한 사람
+const rbGrpOpen = { pending: true, unpaid: true, paid: false, rejected: false, none: false };      // 묶음을 펼친 상태 (다시 그려도 유지)
+const rbRowOpen = new Set();                                                                       // 펼친 신청 줄
+function rbGrpToggle(g, on) { rbGrpOpen[g] = !!on; }
+function rbRowToggle(k, on) {
+    if (!on) { rbRowOpen.delete(k); return; }
+    if (rbRowOpen.has(k)) return;                          // 다시 그리면서 생긴 이벤트는 무시
+    rbRowOpen.add(k);
+    const r = rbFind(k);
+    if (r && r.status === 'pending' && r.imgCount > 0 && !rb.open.has(k)) rbShowImages(k);      // 확인할 신청은 펼치자마자 증빙 사진까지
+}
+function rbRowHtml(r) {
+    const k = sid(r.id), at = new Date(r.createdAt);
+    const when = isNaN(at) ? '' : md(at) + ' ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0');
+    return `<details class="rb-row"${rbRowOpen.has(k) ? ' open' : ''} ontoggle="Settle.rbRowToggle('${k}', this.open)">
+        <summary><span class="rb-row-main"><b>${esc(r.name)}</b><span class="rb-row-cnt">복구 ${fmt(r.recoveryCnt)} · 축복 ${fmt(r.blessingCnt)}${Number(r.transferCnt) > 0 ? ' · 이전 ' + fmt(r.transferCnt) : ''}${r.imgCount > 0 && r.status === 'pending' ? ' · 🖼️' + Number(r.imgCount) : ''}${r.memo ? ' · 📝' : ''}</span></span>
+        <span class="rb-row-side"><b>${fmt(rbAmount(r))}</b><span class="rb-row-when">${esc(when)}</span></span></summary>
+        ${rbCardHtml(r, 'admin', true)}</details>`;
+}
+function rbRender() {
     const box = $('rb-list');
     if (!box) return;
-    if (rb.requests.length === 0) {
-        box.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:20px; margin:0;">이 주차에 접수된 신청이 없습니다.</p>';
-        rbRenderSummary();
-        rbRenderOpenAll();
-        rbRankSoon();
-        return;
-    }
-    box.innerHTML = rb.requests.map(r => rbCardHtml(r, 'admin')).join('');
+    const byTime = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));      // 먼저 신청한 사람부터
+    const g = { pending: [], unpaid: [], paid: [], rejected: [] };
+    rb.requests.forEach(r => { (r.status === 'pending' ? g.pending : r.status === 'rejected' ? g.rejected : r.paid ? g.paid : g.unpaid).push(r); });
+    Object.keys(g).forEach(k => g[k].sort(byTime));
+    const did = new Set(rb.requests.map(r => Number(r.userId)));
+    const none = getUsers().filter(u => !did.has(Number(u.id))).map(u => u.name).sort(koCmp);
+    const sum = (l) => fmt(l.reduce((t, r) => t + rbAmount(r), 0)) + ' ' + UNIT;
+    const grp = (key, title, color, list, body) => `<details class="rb-grp" style="--c:${color};"${rbGrpOpen[key] ? ' open' : ''} ontoggle="Settle.rbGrpToggle('${key}', this.open)"><summary><span>${title} <b>${list.length}명</b></span>${body ? '' : `<span class="rb-grp-sum">${sum(list)}</span>`}</summary><div>${body || list.map(rbRowHtml).join('')}</div></details>`;
+    const names = (l) => l.length ? l.map(r => esc(r.name)).join(' · ') : '';
+    const head = rb.requests.length === 0
+        ? '<p style="color:#95a5a6; text-align:center; padding:16px; margin:0;">이 주차에 접수된 신청이 없습니다.</p>'
+        : `<div class="rb-now ${g.pending.length ? 'todo' : 'done'}"><div><b>${g.pending.length ? '🔴 확인 안 한 신청 ' + g.pending.length + '명' : '✅ 확인 안 한 신청이 없습니다'}</b><span>이 주 신청 ${rb.requests.length}명 / 전체 ${getUsers().length}명</span></div>${g.pending.length ? '<div class="rb-now-names">' + names(g.pending) + '</div>' : ''}</div>`;
+    box.innerHTML = head
+        + (g.pending.length ? grp('pending', '⏳ 확인 안 함', '#e67e22', g.pending) : '')
+        + (g.unpaid.length ? grp('unpaid', '💙 확정 · 지급 전', '#2980b9', g.unpaid) : '')
+        + (g.paid.length ? grp('paid', '💵 지급 완료', '#27ae60', g.paid) : '')
+        + (g.rejected.length ? grp('rejected', '❌ 반려', '#c0392b', g.rejected) : '')
+        + (none.length ? grp('none', '⚪ 신청 안 한 사람', '#95a5a6', none, `<div style="padding:10px 12px; font-size:0.84rem; color:#7f8c8d; line-height:1.8;">${none.map(esc).join(' · ')}</div>`) : '');
+    const ws = $('rb-week-state');
+    if (ws) { const on = rbOpenWeek() === rb.week; ws.textContent = on ? '🟢 지금 신청받는 주 (금요일까지)' : '⚫ 신청 마감된 주'; ws.style.color = on ? '#1e8449' : '#95a5a6'; }
     rb.open.forEach(k => rbPaintImages(k));
     rbRenderSummary();
-    rbRenderOpenAll();
-    rbRankSoon();                                      // 열어 둔 주의 변경(확정·지급 등)을 모든 주 요약에도 바로 반영
+    rbRenderOpenAll();                                 // 열어 둔 주의 변경(확정·지급 등)을 모든 주 요약에도 바로 반영
+    rbRankSoon();
+}
+// 지금 보고 있지 않은 주에 확인 안 한 신청이 있으면 맨 위에서 알려 줌 (화요일에 막 들어온 이번 주 신청 포함) + 전환 버튼에 전체 개수
+function rbRenderPendingAlert(weeks) {
+    const wk = Object.keys(weeks).sort().reverse().map(k => ({ k: k, l: (weeks[k] || []).filter(r => r && r.status === 'pending') })).filter(x => x.l.length);
+    const total = wk.reduce((t, x) => t + x.l.length, 0), btn = $('reimb-seg-admin');
+    if (btn) btn.innerHTML = '🧾 복구비 관리' + (total ? ` <span style="display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; background:#e74c3c; color:white; font-size:0.76rem;">${total}</span>` : '');
+    const box = $('rb-other-pending');
+    if (!box) return;
+    const other = wk.filter(x => x.k !== rb.week);
+    const wasOpen = !!box.querySelector('details[open]'), cnt = other.reduce((t, x) => t + x.l.length, 0);
+    box.innerHTML = !other.length ? '' : `<details class="rb-grp" style="--c:#d35400; margin:8px 0 0;"${wasOpen ? ' open' : ''}><summary style="background:#fff4e5;"><span>⚠️ 다른 주에도 확인 안 한 신청 <b>${cnt}명</b></span></summary><div>${other.map(x => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 12px; border-top:1px solid #f0f0f0;">
+        <span style="font-size:0.84rem; color:#2c3e50; min-width:0;"><b>${esc(rbWeekName(x.k))}</b> · ${x.l.length}명<br><span style="color:#7f8c8d;">${x.l.map(r => esc(r.name)).join(' · ')}</span></span><span style="flex:none;">${actBtn('📂 열기', `Settle.rbOpenWeekFor('${x.k}')`, '#d35400')}</span></div>`).join('')}</div></details>`;
 }
 
 // ── 사용자 화면: 내가 받을 돈 / 내 신청 내역 ──
@@ -5685,6 +5722,8 @@ function rbRenderSummary() {
     const rows = Object.values(byUser).sort((a, b) => b.amount - a.amount);
     const total = rows.reduce((s, u) => s + u.amount, 0);
     const unpaid = rows.reduce((s, u) => s + u.unpaid, 0);
+    const subS = $('rb-acc-sum-sub');
+    if (subS) subS.textContent = rows.length ? '확정 ' + fmt(total) + ' · 미지급 ' + fmt(unpaid) + ' ' + UNIT : '확정된 신청 없음';
     const tile = (label, val, bg, color) => `<div style="flex:1; min-width:90px; background:${bg}; border-radius:8px; padding:10px; text-align:center;"><div style="font-size:0.74rem; color:#7f8c8d;">${label}</div><div style="font-size:1rem; font-weight:bold; color:${color};">${val}</div></div>`;
     let html = `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
         ${tile('확정 총액', fmt(total) + ' ' + UNIT, '#e8f4fd', '#2980b9')}
@@ -6210,7 +6249,7 @@ window.Settle = {
     showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
-    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
+    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };

@@ -481,6 +481,7 @@ function loadSchedules() {
         loadTodayAttendance();
         populateBossSelector();
         populateTestModeSelect();
+        if (currentAssignServer && assignTeamData && document.getElementById('assign-calendar-body')) renderAssignCalendar();      // 스케줄을 등록·수정하면 배정 달력에도 바로
 
         // 최초 1회만 로드 완료 처리
         if (!dataLoadState.schedules) {
@@ -4149,7 +4150,20 @@ function switchScheduleImageServer(serverKey) {
 }
 
 // 탭 존재 여부 스타일 갱신 (메타 기준, 다운로드 없음)
+// PC에서 이미지를 크게 보여주는 대신, 접어 둘 수 있게 함 (이 기기에 기억)
+function applyScheduleImageFold() {
+    let f = false; try { f = localStorage.getItem('schImgFold') === '1'; } catch (e) { /* 무시 */ }
+    const sec = document.getElementById('weekly-schedule-image-section'), b = document.getElementById('sch-img-fold');
+    if (sec) sec.classList.toggle('pc-folded', f);
+    if (b) b.textContent = f ? '▼ 펼치기' : '▲ 접기';
+}
+function toggleScheduleImageFold() {
+    const sec = document.getElementById('weekly-schedule-image-section');
+    try { localStorage.setItem('schImgFold', sec && sec.classList.contains('pc-folded') ? '0' : '1'); } catch (e) { /* 무시 */ }
+    applyScheduleImageFold();
+}
 function renderScheduleImageTabs() {
+    applyScheduleImageFold();
     const section = document.getElementById('weekly-schedule-image-section');
     if (!section) return;
 
@@ -5086,7 +5100,7 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
     reader.onload = (e) => {
         const img = new Image();
         img.onload = async () => {
-            const maxWidth = 1000;
+            const maxWidth = 1600;                                // PC에서 크게 봐도 글자가 또렷하도록 (예전 1000)
             const scale = Math.min(1, maxWidth / img.width);
             const canvas = document.createElement('canvas');
             canvas.width = img.width * scale;
@@ -5094,7 +5108,7 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-            const base64 = canvas.toDataURL('image/jpeg', 0.7);
+            const base64 = canvas.toDataURL('image/jpeg', 0.75);
             const weekStartStr = adminWeekStr();                      // 맨 위에서 고른 주차에 저장 (이번 주가 아닐 수도 있음)
             const isCurWeek = adminWeekIsCurrent();
 
@@ -6452,22 +6466,57 @@ function assignTeamChipsHtml(s, side) {
     return `<div style="margin-top:2px;">${chips}</div>`;
 }
 
-// 달력의 어떤 스케줄과도 연결되지 않았지만 인식 결과가 있는 칸 (예: 스케줄에 없는 이름) — 여기서도 고칠 수 있게 따로 모아 보여줌
-function assignOtherTeamSlotsHtml(schedules) {
-    if (!assignTeamData || !Object.keys(assignTeamData).length) return '';
+// 이미지에는 있는데 사이트에 등록되지 않은 스케줄 — 달력의 그 요일·시간 자리에 점선 칸으로 같이 보여줌
+//   [+ 등록]을 누르면 이름·요일·시간이 채워진 스케줄 추가 창이 열림 (저장해야 출석 체크 대상이 됨)
+const IMG_SCHEDULES = (() => {
+    const L = [], wk = ['월', '화', '수', '목', '금'];
+    wk.forEach((d, i) => {
+        [['1', '6', '12:25'], ['2', '7', '19:25'], ['3', '8', '19:55'], ['4', '9', '20:25'], ['5', '10', '22:25']].forEach(([a, b, t]) => L.push({ day: i + 1, time: t, pre: '오만 ', parts: [[d, '오만' + a + '층', a + '층'], [d, '오만' + b + '층', b + '층']] }));
+        L.push({ day: i + 1, time: '22:00', pre: '', parts: [[d, '테베류', ['테베', '티칼', '아틀란티스', '무섬', '에카'][i]]] });
+        L.push({ day: i + 1, time: '', pre: '신념 ', parts: ['1', '2', '3', '4'].map(n => [d, '신념' + n + '층', n + '층']) });
+    });
+    [['웨링', '21:35'], ['듀페', '21:40'], ['욤니', '21:45'], ['살라', '21:50'], ['그라', '21:55']].forEach(([n, t]) => L.push({ day: 5, time: t, pre: '', parts: [['에스카로스', n, n]] }));
+    [['하피퀸', '16:00'], ['코카킹', '16:15'], ['오거킹', '16:30'], ['드레킹', '16:45'], ['그미노', '17:00'], ['타이탄', '17:15']].forEach(([n, t]) => L.push({ day: 6, time: t, pre: '', parts: [['토요일', n, n]] }));
+    L.push({ day: 0, time: '16:00', pre: '', parts: [['일요일텍스트', '암살', '암살'], ['일요일텍스트', '마령', '마령']] });
+    L.push({ day: 0, time: '16:30', pre: '', parts: [['일요일텍스트', '마수', '마수'], ['일요일텍스트', '명법', '명법']] });
+    ['기란성혈레열쇠', '아덴성혈레열쇠', '켄성혈레열쇠'].forEach(n => L.push({ day: 0, time: '', pre: '', parts: [['일요일텍스트', n, n]] }));
+    return L;
+})();
+function assignExtraSchedules(schedules) {                     // 달력에 더해서 보여줄 칸 목록
+    if (!assignTeamData || !Object.keys(assignTeamData).length) return [];
     const covered = new Set();
     schedules.forEach(s => ['L', 'R', null].forEach(side => scheduleTeamSlots(s, side).forEach(x => covered.add(x.group + '|' + x.slot))));
-    const extra = [];
-    Object.entries(assignTeamData).forEach(([group, slots]) => {
-        if (!slots || typeof slots !== 'object') return;
-        Object.entries(slots).forEach(([slot, team]) => { if (team && !covered.has(group + '|' + slot)) extra.push({ group, slot, team }); });
-    });
-    if (!extra.length) return '';
-    const chips = extra.map(x => {
-        const guess = String(x.team).startsWith('?');
-        return `<span onclick="assignTeamEdit('${x.group}','${x.slot}','${x.slot}')" style="display:inline-block; margin:3px; padding:3px 10px; border-radius:12px; font-size:0.78rem; cursor:pointer; background:${guess ? '#fff3cd' : '#f1f3f4'}; border:1px ${guess ? 'dashed #e67e22' : 'solid #dee2e6'};">${_ocrEsc(x.group === '일요일텍스트' ? '일요일' : x.group)} ${_ocrEsc(x.slot)} : ${_ocrEsc(guess ? '🤔' + String(x.team).slice(1) : x.team)}</span>`;
-    }).join('');
-    return `<div style="margin-top:10px; padding:8px 10px; background:#f8f9fa; border-radius:8px;"><div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:2px;">달력에 없는 스케줄의 담당 팀 (눌러서 수정)</div>${chips}</div>`;
+    return IMG_SCHEDULES.map((x, idx) => {
+        const parts = x.parts.filter(([g, sl]) => (assignTeamData[g] || {})[sl] && !covered.has(g + '|' + sl));
+        return parts.length ? { extra: true, idx: idx, dayOfWeek: x.day, time: x.time, name: x.pre + parts.map(p => p[2]).join(' / '), parts: parts } : null;
+    }).filter(Boolean);
+}
+function assignTeamChip(group, slot, label, showLabel) {
+    const v = String((assignTeamData[group] || {})[slot] || ''), guess = v.startsWith('?');
+    const on = assignTeamEditKey && assignTeamEditKey.group === group && assignTeamEditKey.slot === slot;
+    return `<span onclick="event.stopPropagation(); assignTeamEdit('${group}','${slot}','${label}')" title="눌러서 담당 팀 수정" style="display:inline-block; margin:2px 1px 0; padding:1px 7px; border-radius:9px; font-size:0.72rem; font-weight:bold; cursor:pointer; background:${on ? '#2c3e50' : guess ? '#fff3cd' : 'white'}; color:${on ? 'white' : guess ? '#b9770e' : '#2c3e50'}; border:1px solid #cfd8dc;">${showLabel ? _ocrEsc(label) + ' ' : ''}${_ocrEsc(guess ? '🤔' + v.slice(1) : v)}</span>`;
+}
+function assignExtraCellHtml(x) {
+    return `<div class="assign-extra" title="이미지에는 있지만 사이트에 등록되지 않은 스케줄">
+        <div style="font-weight:bold; font-size:0.8rem;">${_ocrEsc(x.name)}</div>
+        <div>${x.parts.map(p => assignTeamChip(p[0], p[1], p[2], x.parts.length > 1)).join('')}</div>
+        <div style="font-size:0.72rem; color:#95a5a6;">${x.time || '시간 미정'}</div>
+        <button type="button" onclick="assignExtraRegister(${x.idx})">+ 등록</button></div>`;
+}
+function assignExtraRegister(idx) {
+    const x = assignExtraSchedules(regSchedules()).find(e => e.idx === idx);
+    if (!x) return;
+    showAddScheduleModal();
+    document.getElementById('schedule-name').value = x.name;
+    document.getElementById('schedule-time').value = x.time || '';
+    document.querySelectorAll('#schedule-days-multi input[type=checkbox]').forEach(c => { c.checked = Number(c.value) === x.dayOfWeek; });
+}
+function assignExtraNoteHtml(extras, schedules) {              // 달력 위 안내 + 요일이 없는 개미(산란장) 담당
+    let html = '';
+    const ant = assignTeamData && (assignTeamData['개미산란장'] || {})['담당'];
+    if (ant && !schedules.some(s => (s.name || '').includes('개미'))) html += `<div style="margin-bottom:8px; padding:7px 12px; background:#f0f7ff; border:1px solid #cfe2f3; border-radius:8px; font-size:0.84rem;">🐜 <b>개미(산란장)</b> — 이번 주 전체 ${assignTeamChip('개미산란장', '담당', '개미 담당', false)}</div>`;
+    if (extras.length) html += `<div style="margin-bottom:8px; font-size:0.78rem; color:#7f8c8d; line-height:1.6;">┆점선 칸┆은 이미지에는 있지만 사이트에 아직 없는 스케줄이에요. <b>[+ 등록]</b>해서 저장하면 출석 체크에 나오고 출석률에도 들어갑니다.</div>`;
+    return html;
 }
 
 function assignTeamEdit(group, slot, label) {
@@ -6533,7 +6582,10 @@ function renderAssignCalendar() {
     schedules.forEach(s => {
         if (byDay[s.dayOfWeek] !== undefined) byDay[s.dayOfWeek].push(s);
     });
-    dow.forEach(d => byDay[d].sort((a,b) => a.time.localeCompare(b.time)));
+    const extras = assignExtraSchedules(schedules), regCnt = {};
+    dow.forEach(d => { regCnt[d] = byDay[d].length; });
+    extras.forEach(x => byDay[x.dayOfWeek].push(x));
+    dow.forEach(d => byDay[d].sort((a,b) => (a.time || '99:99').localeCompare(b.time || '99:99')));
 
     // 최대 행 수
     const maxRows = Math.max(...dow.map(d => byDay[d].length));
@@ -6543,7 +6595,7 @@ function renderAssignCalendar() {
         <thead><tr>`;
 
     dow.forEach(d => {
-        const cnt = byDay[d].length;
+        const cnt = regCnt[d];
         html += `<th style="padding:8px 6px; text-align:center; background:#f1f3f4; border:1px solid #dee2e6; min-width:90px; color:#555;">
             ${dayLabels[d]}<br><span style="font-size:0.75rem; color:#aaa;">(${cnt}개)</span>
         </th>`;
@@ -6558,6 +6610,7 @@ function renderAssignCalendar() {
                 html += '<td style="border:1px solid #f0f0f0; padding:4px;"></td>';
                 return;
             }
+            if (s.extra) { html += `<td style="border:1px solid #f0f0f0; padding:4px;">${assignExtraCellHtml(s)}</td>`; return; }
             const isSelected = assignSelected.has(s.id);
             const bg = isSelected ? color : '#f8f9fa';
             const txtColor = isSelected ? 'white' : '#555';
@@ -6632,7 +6685,7 @@ function renderAssignCalendar() {
         html += '</tr>';
     }
     html += '</tbody></table>';
-    html = assignTeamEditorHtml() + html + assignOtherTeamSlotsHtml(schedules);
+    html = assignTeamEditorHtml() + assignExtraNoteHtml(extras, schedules) + html;
 
     document.getElementById('assign-calendar-body').innerHTML = html;
     updateAssignCount();
