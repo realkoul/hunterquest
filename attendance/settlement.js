@@ -1612,7 +1612,7 @@ function renderStorage() {
     const head = mg                                                                    // 쌓인 금액은 바로 위 [📊 정산] 카드에 한 번만
         ? `<div style="display:flex; gap:8px; margin-bottom:10px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('낙찰 완료 (정산 대기)', waitN + '개', '#eafaf1', '#1e8449')}</div>`
         : `<div style="display:flex; gap:8px; margin-bottom:8px;">${tile('보관중', pendingN + '개', '#e8f4fd', '#2980b9')}${tile('낙찰 완료 (정산 대기)', waitN + '개', '#eef2f3', '#7f8c8d')}</div>`
-          + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('💰 지금 쌓인 금액', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '낙찰됐고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>`;      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
+          + `<div id="settle-waiting-tile" style="display:flex; gap:8px; margin-bottom:10px;">${tile('💰 지금 쌓인 금액', fmt(waiting) + ' ' + UNIT, '#fff4e5', '#e67e22', waiting ? '낙찰됐고 아직 정산하지 않은 금액' : '정산할 금액이 없습니다')}</div>` + accumListHtml(unsettledItems());      // 일반 사용자에겐 낙찰자·낙찰가 대신 "정산해야 할 총액"만
 
     const bidHint = (state.stFilter !== 'sold' && state.stFilter !== 'settled' && state.storage.some(i => !i.sold)) ? '<div style="font-size:0.78rem; color:#7f8c8d; background:#fffaf0; border:1px dashed #f5cba7; border-radius:8px; padding:7px 10px; margin-bottom:10px; line-height:1.5;">💡 입찰하려는 <b>아이템을 누르면 선택</b>돼요. 다 고른 뒤 아래에 뜨는 <b>[🙋 입찰 신청]</b>을 누르세요. 한 개만, 또는 여러 개를 한꺼번에 신청할 수 있어요. <b>누구나</b> 원하는 금액을 적어 입찰할 수 있고, 낙찰은 관리자가 확정합니다.</div>' : '';
 
@@ -3728,23 +3728,24 @@ const settledDay = (i) => {                                        // 정산한 
 const settlementOf = (id) => [].concat(state.settlements || [], (state.mypay && state.mypay.list) || []).find(r => r && sid(r.id) === sid(id)) || null;
 
 // 쌓인 금액이 어떤 아이템에서 나온 돈인지: [판매일순] 주차별로 묶은 목록 / [아이템별] 같은 아이템 합계
-let accMode = 'day', accOpen = window.innerWidth >= 1024;            // 좁은 화면에서는 접어 두고, 넓은 화면에서는 펼쳐 둠
-function accumMode(m) { accMode = m; renderCalcActions(); }
+let accMode = 'day', accOpen = null;                               // null = 아직 안 건드림 → 관리자의 넓은 화면만 펼친 채로 시작
+function accumMode(m) { accMode = m; if (canManage()) renderCalcActions(); else renderStorage(); }
 function accumToggle(on) { accOpen = !!on; }
 function accumListHtml(its) {
     if (!its.length) return '';
+    const mg = canManage(), open = accOpen === null ? mg && window.innerWidth >= 1024 : accOpen;      // 혈원에게는 아이템 · 판매일 · 금액만 (낙찰자 · 보스는 만들지 않음)
     const line = (left, sub, val) => `<div class="st-acc-row"><span><b>${left}</b>${sub ? `<br><span class="sub">${sub}</span>` : ''}</span><b class="val">${fmt(val)}</b></div>`;
     let body;
     if (accMode === 'item') {
         const g = groupList(its, i => String(i.itemName || '').replace(/\s+/g, ''));
-        body = Object.values(g).sort((a, b) => priceSum(b) - priceSum(a)).map(l => line(esc(l[0].itemName) + (l.length > 1 ? ' × ' + l.length : ''), l.map(i => dayLab(soldDay(i)) + ' ' + esc(i.buyer || '') + (l.length > 1 ? ' ' + fmt(i.bidPrice) : '')).join(' · '), priceSum(l))).join('');
+        body = Object.values(g).sort((a, b) => priceSum(b) - priceSum(a)).map(l => line(esc(l[0].itemName) + (l.length > 1 ? ' × ' + l.length : ''), l.map(i => dayLab(soldDay(i)) + (mg ? ' ' + esc(i.buyer || '') : '') + (l.length > 1 ? ' ' + fmt(i.bidPrice) : '')).join(' · '), priceSum(l))).join('');
     } else {
         const g = groupList(its, i => wedOf(soldDay(i)));
         body = Object.keys(g).sort().reverse().map(k => `<div class="st-acc-wk"><span>${esc(wedLab(k))} 판매 · ${g[k].length}건</span><b>+${fmt(priceSum(g[k]))}</b></div>`
-            + g[k].sort((a, b) => String(soldDay(b)).localeCompare(String(soldDay(a)))).map(i => line(esc(i.itemName), dayLab(soldDay(i)) + ' 판매 → ' + esc(i.buyer || '') + (i.bossName ? ' · ' + esc(i.bossName) : ''), i.bidPrice)).join('')).join('');
+            + g[k].sort((a, b) => String(soldDay(b)).localeCompare(String(soldDay(a)))).map(i => line(esc(i.itemName), dayLab(soldDay(i)) + ' 판매' + (mg ? ' → ' + esc(i.buyer || '') + (i.bossName ? ' · ' + esc(i.bossName) : '') : ''), i.bidPrice)).join('')).join('');
     }
     const tab = (m, t) => `<button onclick="Settle.accumMode('${m}')" class="st-tab${accMode === m ? ' on' : ''}">${t}</button>`;
-    return `<details class="st-acc"${accOpen ? ' open' : ''} ontoggle="Settle.accumToggle(this.open)"><summary>어떤 아이템이 팔려서 쌓였나요? <b>${its.length}건</b></summary>
+    return `<details class="st-acc"${open ? ' open' : ''} ontoggle="Settle.accumToggle(this.open)"><summary>어떤 아이템이 팔려서 쌓였나요? <b>${its.length}건</b></summary>
         <div style="display:flex; gap:6px; padding:8px 12px;">${tab('day', '판매일순 (주차별)')}${tab('item', '아이템별 합계')}</div>
         <div style="max-height:360px; overflow-y:auto;">${body}</div></details>`;
 }
