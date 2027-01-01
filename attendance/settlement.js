@@ -1634,7 +1634,7 @@ function renderStorage() {
                     ${!sold ? bidHintHtml(it) : ''}
                     ${bidLineHtml(it)}
                 </div>
-                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">${sold ? '' : bidPickBtn(k)}${btns.join('')}</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">${btns.join('')}</div>
             </div>
         </div>`;
     };
@@ -2218,7 +2218,6 @@ function pendingBids() {                                       // 아직 판매�
     return out;
 }
 const bidCheckbox = (k) => `<input type="checkbox" class="bid-cb" ${state.bidSel.has(k) ? 'checked' : ''} onchange="Settle.toggleBidSel('${k}', this.checked)" title="입찰할 아이템 선택">`;
-const bidPickBtn = (k) => `<button type="button" class="bid-pick" aria-pressed="${state.bidSel.has(k)}" onclick="Settle.bidPick('${k}')">${state.bidSel.has(k) ? '✓ 선택됨' : '🙋 입찰 선택'}</button>`;
 function bidPick(k) { toggleBidSel(k, !state.bidSel.has(k)); }
 function bidCardTap(ev, k) {                                   // 카드 아무 곳이나 눌러도 선택/해제 (버튼·체크 칸을 누르거나 글자를 드래그한 경우는 제외)
     if (ev.target.closest('button, input, a, select, label, summary')) return;
@@ -2231,9 +2230,8 @@ function bidMarkCard(k) {                                      // 목록을 다�
     document.querySelectorAll('[data-st-card]').forEach(c => {
         if (c.dataset.stCard !== k) return;
         c.classList.toggle('bid-on', on);
-        const cb = c.querySelector('.bid-cb'), bt = c.querySelector('.bid-pick');
+        const cb = c.querySelector('.bid-cb');
         if (cb) cb.checked = on;
-        if (bt) { bt.textContent = on ? '✓ 선택됨' : '🙋 입찰 선택'; bt.setAttribute('aria-pressed', on); }
     });
 }
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -6562,7 +6560,7 @@ window.Settle = {
 statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
     _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
     rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, pastCardToggle, pastPick, pastToggle, pastItems, accumMode, accumToggle, setStGroup, stGroupToggle, histToggle, histFinToggle, todoSearch, todoUndo, receivePerson, receiveAll, openSettlement,
-    bidPick, bidCardTap, calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
+    bidCardTap, calcToggle, historyToggle, bidAdminToggle, bidUse, bidSum, setBidSort,
     rbHandleFiles, rbGrpToggle, rbRowToggle, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
     adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
     rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
