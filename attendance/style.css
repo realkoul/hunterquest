@@ -343,3 +343,91 @@
     50% { width: 60%; margin-left: 20%; }
     100% { width: 0%; margin-left: 100%; }
 }
+
+/* ============================================================
+   👆 손가락으로 누르기 쉽게: 휴대폰·태블릿에서 작은 버튼의 높이를 키움 (글자 크기·색·배치는 그대로)
+   ============================================================ */
+@media (max-width: 1023px) {
+    .header button, #tab-attendance button, #tab-reimb button, #tab-settle button, #tab-stats button { min-height: 38px; min-width: 44px; }
+    #tab-attendance button[onclick^="toggleQuickServerBox"] { border-radius: 19px !important; }
+    #my-names-quick-list > * { min-width: 0; }
+    #tab-reimb button[style*="border-radius:50%"] , #tab-settle button[style*="border-radius:50%"] { min-height: 36px; min-width: 36px; }
+}
+
+/* ============================================================
+   🖥️ PC 화면 (가로 1024px 이상에서만 적용 — 그보다 좁은 휴대폰·태블릿 화면은 전혀 바뀌지 않음)
+   ============================================================ */
+@media (min-width: 1024px) {
+    body { padding: 20px 24px; }
+    .container {
+        max-width: 1400px; overflow: visible; padding-bottom: 0;
+        display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start;
+        min-height: calc(100vh - 40px);
+    }
+    .header { grid-column: 1 / -1; border-radius: 16px 16px 0 0; padding: 14px 22px; }
+    .header h1 { font-size: 1.25rem; }
+    .container > .tab-content { grid-column: 2; grid-row: 2; min-width: 0; align-self: stretch; border-left: 1px solid #eceff1; padding-bottom: 20px; }
+
+    /* 아래쪽 메뉴 → 왼쪽 세로 메뉴 (스크롤해도 따라옴) */
+    .bottom-nav {
+        position: sticky; top: 12px; left: auto; bottom: auto; transform: none; z-index: 20;
+        grid-column: 1; grid-row: 2; width: auto; max-width: none;
+        flex-direction: column; gap: 4px; padding: 12px 8px; border-top: none; box-shadow: none; border-radius: 0 0 0 16px;
+    }
+    .bottom-nav .bottom-nav-item, .bottom-nav.nav-dense .bottom-nav-item {
+        flex: none; padding: 11px 4px; border-radius: 10px; font-size: 0.76rem !important; color: #7f8c8d; letter-spacing: normal;
+    }
+    .bottom-nav .bottom-nav-item:hover { background: #f4f6f8; color: #2c3e50; }
+    .bottom-nav .bottom-nav-item.active { background: #eaf1f7; color: #2c3e50; }
+
+    /* 출석 체크: 왼쪽 = 지금 할 일(보스·내 이름·오늘 스케줄) / 오른쪽 = 드랍 기록·전체 명단 */
+    #tab-attendance.active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    .pc-col { min-width: 0; }
+    .pc-col-side { padding-top: 14px; }
+    #attendance-table { margin-top: 0; }
+    #attendance-table th { padding: 9px 12px; }
+    #attendance-table td { padding: 7px 12px; }
+    #attendance-table .attendance-btn { padding: 6px 12px; }
+    #attendance-table th, #attendance-table td { white-space: nowrap; }
+    #user-list-tbody td { padding: 8px 12px; }
+    #user-list-tbody td:last-child { white-space: nowrap; }
+
+    /* 복구비: 왼쪽 = 받을 돈 + 신청 / 오른쪽 = 내 신청 내역 */
+    #reimb-pane-user:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; }
+    #reimb-pane-user > .card { border-bottom: none; }
+    #reimb-pane-user > .card:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; }
+
+    /* 아이템/정산: 왼쪽 = 보관함 / 오른쪽 = 내 분배금 + 정산 */
+    #settle-pane-items:not([style*="none"]) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: auto 1fr; align-items: start; }
+    #settle-pane-items > .card { grid-column: 1; grid-row: 1 / span 2; border-bottom: none; }
+    #settle-pane-items > #settle-mypay-card { grid-column: 2; grid-row: 1; margin: 16px 18px 0 0; }
+    #settle-pane-items > #settle-calc-card { grid-column: 2; grid-row: 2; padding-left: 0; }
+
+    /* 주간 현황 */
+    #tab-schedules .calendar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+    /* 통계: 왼쪽 = 요약 / 오른쪽 = 개인별 표 */
+    #tab-stats.active { display: grid; grid-template-columns: 340px minmax(0, 1fr); align-items: start; }
+    #tab-stats > .card { border-bottom: none; }
+    #tab-stats > .card + .card { border-left: 1px solid #f0f0f0; }
+    #tab-stats > .card + .card > div[style*="max-height"] { max-height: calc(100vh - 290px) !important; min-height: 420px; }
+    #stats-table { margin-top: 0; }
+    #stats-table td { padding: 9px 12px; }
+
+    /* 이용법: 글이 너무 옆으로 늘어나지 않게 */
+    #guide-frame { max-width: 980px; margin: 0 auto; }
+
+    /* 관리 */
+    #tab-users { padding: 14px 18px; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+    #attendance-table th, #attendance-table td { padding-left: 7px; padding-right: 7px; }
+}
+@media (min-width: 1280px) {
+    .container { grid-template-columns: 188px minmax(0, 1fr); }
+    .bottom-nav { padding: 14px 12px; }
+    .bottom-nav .bottom-nav-item, .bottom-nav.nav-dense .bottom-nav-item { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 12px 14px; font-size: 0.92rem !important; text-align: left; }
+    #tab-schedules .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    #tab-schedules .boss-item { padding: 9px 8px; display: block; }
+    #tab-schedules .boss-time { display: block; font-size: 0.78rem; margin-bottom: 2px; }
+}

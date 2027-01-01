@@ -284,12 +284,14 @@ function refreshTimeBasedUI() {
         playBossStartSound();
         renderTodaySchedules();
         loadTodayAttendance();
+        updateMyNameDisplay();
         console.log('⏰ 시간 변화 → 보스 전환:', newCurrent.name);
     } else if (!newCurrent && oldId) {
         // 출석 가능 윈도우 종료
         currentScheduleId = null;
         renderTodaySchedules();
         renderAttendanceTable();
+        updateMyNameDisplay();
         console.log('⏰ 출석 윈도우 종료');
     } else {
         // 보스는 그대로지만 시간이 흘러서 정시 전후가 바뀔 수 있음 → 테이블 재렌더링
@@ -301,6 +303,7 @@ function refreshTimeBasedUI() {
 
 // 보스 선택 드롭다운 채우기
 function populateBossSelector() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('boss-selector');
     if (!selector) return;
     
@@ -437,6 +440,8 @@ function switchTab(tab) {
         renderUserList();
         populateAdminBossSelector();
         renderAdminScheduleImagePreviews(); // 관리 탭 열 때만 3개 서버 이미지 온디맨드 로드
+        if (!currentAssignServer && typeof selectAssignServer === 'function') selectAssignServer('jingir');   // 주간 세팅: 서버를 안 골랐으면 진기르부터
+        else if (typeof refreshWeekSetupUI === 'function') refreshWeekSetupUI(false);
     }
     // 출석 체크 탭으로 돌아올 때 서버 탭 상태 초기화 (내 서버로 리셋)
     if (tab === 'attendance') {
@@ -565,6 +570,8 @@ function normalizeStatus(data) {
 //   status: 'present' (보스 시간 10분 전 ~ 보스 시작 시간) | null
 //   message: 사용자 안내 문구
 // 보스별 출석 가능 시간: 시작 몇 분 전부터(attendBefore, 기본 10) ~ 시작 몇 분 뒤까지(attendAfter, 기본 0). 설정이 없으면 예전과 같음.
+// 정규 스케줄만 (관리자 임시 출석 체크는 schedules 에 잠깐 끼어들기 때문에, 주간 목록·서버 배정·보스 설정 같은 화면에서는 뺌)
+function regSchedules() { return schedules.filter(s => !s.adhoc); }
 function bossWindow(boss) {
     const b = boss ? Number(boss.attendBefore) : NaN, f = boss ? Number(boss.attendAfter) : NaN;
     return { before: (isFinite(b) && b >= 0) ? Math.floor(b) : 10, after: (isFinite(f) && f >= 0) ? Math.floor(f) : 0 };
@@ -819,9 +826,10 @@ async function renderTodaySchedules() {
     if (!currentBoss) {
         container.innerHTML = antBannerHtml + scheduleTableHtml;
         if (bossCard) bossCard.innerHTML = `
-            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:12px; height:100%; display:flex; flex-direction:column; justify-content:center;">
-                <p style="color:#7f8c8d; margin:0; font-size:0.85rem; font-weight:bold;">진행 중인 보스 없음</p>
-                <p style="color:#95a5a6; margin:4px 0 0; font-size:0.78rem;">보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)</p>
+            <div style="background:#f8f9fa; border-radius:10px; border:1px solid #e0e0e0; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 12px;">
+                <span style="flex-basis:100%; color:#7f8c8d; font-size:1.1rem; font-weight:bold;">진행 중인 보스 없음</span>
+                <span style="flex-basis:100%; color:#7f8c8d; font-size:0.78rem;">${nextBossHint() || '보스별 출석 가능 시간에만 출석할 수 있어요 (기본 10분 전 ~ 시작 시간)'}</span>
+                ${nextBossRichHtml()}
             </div>`;
         return;
     }
@@ -1382,8 +1390,12 @@ function renderAttendanceTable() {
         } else {
             // 서버 무관 출석 허용
             const isMarked = status === 'present' || status === 'late';
+            // 관리자 전용: 잘못 눌렀거나 사정이 생겨 참여 못 한 사람의 출석을 취소 (출석한 사람에게만 보임)
+            const cancelBtn = (isAdmin && isMarked)
+                ? `<button class="attendance-btn btn-x" style="padding:6px 10px; font-size:0.78rem;" title="관리자 전용" onclick="adminCancelAttendance(${u.id})">↩ 출석 취소</button>`
+                : '';
             actionButtonsHtml = `
-                <button class="attendance-btn btn-o ${isMarked?'active':''}" onclick="updateAttendance(${u.id}, 'present', '${u.server}')">⭕ 출석</button>
+                <button class="attendance-btn btn-o ${isMarked?'active':''}" onclick="updateAttendance(${u.id}, 'present', '${u.server}')">⭕ 출석</button>${cancelBtn}
             `;
         }
         
@@ -1456,8 +1468,32 @@ function updateAttendance(userId, requestedStatus, targetServer) {
     });
 };
 
+// 관리자 전용: 출석 취소 (잘못 눌렀거나, 출석한 뒤 사정이 생겨 참여 못 할 때)
+//  · 그 보스의 출석 기록(attendees)과 그때 남긴 서버 기록(servers)을 지움 → 통계에서는 "체크 안 한 것(불참)"으로 계산
+//  · 지금 표에 보이는 보스 기준 (현재 보스, 또는 관리자가 고른 과거 날짜의 보스)
+function adminCancelAttendance(userId) {
+    if (!isAdmin) return;
+    if (!currentScheduleId) { alert('취소할 보스가 선택되어 있지 않습니다.'); return; }
+    const u = users.find(x => String(x.id) === String(userId));
+    const boss = schedules.find(x => x.id === currentScheduleId);
+    const dateForKey = currentScheduleDate || formatLocalDate(new Date());
+    const key = `${dateForKey}_${currentScheduleId}`;
+    const label = boss ? `${boss.name} ${boss.time}` : currentScheduleId;
+    if (!confirm(`${u ? u.name : userId} 님의 출석을 취소할까요?\n\n보스: ${label} (${dateForKey})\n\n취소하면 이 보스는 출석하지 않은 것(불참)으로 계산됩니다.`)) return;
+    const up = {};
+    up[`boss_attendance/${key}/attendees/${userId}`] = null;
+    up[`boss_attendance/${key}/servers/${Number(userId)}`] = null;
+    return db.ref().update(up).then(() => {
+        if (todayAttendance && todayAttendance.attendees) delete todayAttendance.attendees[userId];
+        renderAttendanceTable();
+        if (typeof renderTodaySchedules === 'function') renderTodaySchedules();
+        if (typeof updateMyNameDisplay === 'function') updateMyNameDisplay();
+    }).catch(e => { alert('출석 취소에 실패했습니다: ' + (e && e.message ? e.message : e)); });
+}
+
 // 스케줄 렌더링
 function renderSchedules() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('weekly-schedules-calendar');
     if (!container) return; // 주간출석현황 탭이 아니면 종료
     
@@ -1627,7 +1663,7 @@ function renderSchedules() {
         <div style="margin-top: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid #3498db;">
             <p style="margin: 0; color: #7f8c8d;">
                 💡 <strong>팁:</strong> 각 보스를 클릭하면 상세 정보를 볼 수 있습니다. 
-                스케줄 수정이 필요하면 Firebase Console에서 직접 수정하세요.
+                스케줄 추가·수정은 관리자가 [관리 → 보스 스케줄 관리]에서 할 수 있습니다.
             </p>
         </div>
     `;
@@ -1635,6 +1671,7 @@ function renderSchedules() {
 
 // 관리페이지용 스케줄 리스트 렌더링
 function renderSchedulesList() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const container = document.getElementById('schedules-list');
     if (!container) return;
     
@@ -1841,10 +1878,52 @@ function closeModal() {
 };
 
 // 통계 로드
+// 📦 큰 라이브러리는 실제로 쓸 때만 내려받음 (첫 접속을 가볍게) — 이미지 글자 인식(Tesseract) · 엑셀(XLSX)
+const LAZY_LIBS = {
+    Tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js',
+    XLSX: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'
+};
+const _lazyLibP = {};
+function loadLib(name) {
+    if (typeof window[name] !== 'undefined' && window[name]) return Promise.resolve(window[name]);
+    if (!_lazyLibP[name]) {
+        _lazyLibP[name] = new Promise((resolve, reject) => {
+            const el = document.createElement('script');
+            const fail = () => { clearTimeout(t); el.remove(); delete _lazyLibP[name]; reject(new Error(name + ' 불러오기 실패 (인터넷 연결 확인)')); };      // 실패하면 다음에 다시 시도할 수 있게 비움
+            const t = setTimeout(fail, 30000);
+            el.onload = () => { if (window[name]) { clearTimeout(t); resolve(window[name]); } else fail(); };
+            el.onerror = fail;
+            el.src = LAZY_LIBS[name];
+            document.head.appendChild(el);
+        });
+    }
+    return _lazyLibP[name];
+}
+
+// 출석 기록을 날짜 범위만 읽음 (키가 "날짜_보스"라 날짜 순서로 정렬돼 있음)
+function attendanceRange(fromStr, toStr) { return db.ref('boss_attendance').orderByKey().startAt(fromStr).endAt(toStr + '\uf8ff'); }
+function thisWeekRange(weeksBefore) {                            // 이번 주(수~화), weeksBefore 주 전부터
+    const a = getWeekStart(), b = new Date(a);
+    b.setDate(a.getDate() + 6);
+    const from = new Date(a); from.setDate(a.getDate() - 7 * (weeksBefore || 0));
+    return { from: formatLocalDate(from), to: formatLocalDate(b) };
+}
+function statsRange() {                                          // 통계 탭에서 볼 수 있는 기간: 이번 주 + 지난 3주, 관리자가 기간을 직접 고르면 그 기간까지
+    const r = thisWeekRange(3);
+    const p = (window.Settle && Settle.statsPeriodRange) ? Settle.statsPeriodRange() : null;
+    if (p) { if (p.from < r.from) r.from = p.from; if (p.to > r.to) r.to = p.to; }
+    return r;
+}
+
+let _statsSeq = 0;
+let _statsRaw = null;              // { at, json } 통계 탭에서 방금 받은 출석 기록 — 이름 검색·정렬·서버 선택 때 다시 내려받지 않도록 잠깐 재사용
 function loadStats() {
     // 실제 출석 데이터에서 통계 계산 (최근 7일)
-    db.ref('boss_attendance').once('value', (snapshot) => {
+    const r = statsRange(), seq = ++_statsSeq;
+    attendanceRange(r.from, r.to).once('value', (snapshot) => {
+        if (seq !== _statsSeq) return;                           // 그 사이 다른 주·기간을 골랐으면 늦게 온 결과는 무시
         const attendanceData = snapshot.val() || {};
+        _statsRaw = { at: Date.now(), json: JSON.stringify(attendanceData) };
         const stats = calculateStats(attendanceData);
         renderStats(stats);
     });
@@ -1942,6 +2021,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -1967,6 +2047,7 @@ function calculateStats(attendanceData) {
     Object.entries(attendanceData).forEach(([key, attendance]) => {
         const dateStr = key.split('_')[0];
         if (dateStr < weekStartStr || dateStr > weekEndStr) return;
+        if (attendance && attendance.adhocNoStats) return;              // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
         const attendees = attendance.attendees || {};
         if (Object.keys(attendees).length === 0) return;
         const bossId = key.split('_').slice(1).join('_');
@@ -2139,19 +2220,16 @@ function renderStats(stats) {
 
 // 통계 필터
 function filterStats() {
-    // Firebase에서 데이터 다시 가져와서 계산
-    db.ref('boss_attendance').once('value', (snapshot) => {
-        const attendanceData = snapshot.val() || {};
-        const stats = calculateStats(attendanceData);
-        renderStats(stats);
-    });
+    // 탭을 열 때 받은 기록이 1분 안의 것이면 그대로 쓰고, 오래됐으면 새로 받음 (예전에는 글자를 칠 때마다 전체 기록을 내려받았음)
+    if (_statsRaw && Date.now() - _statsRaw.at < 60000) { renderStats(calculateStats(JSON.parse(_statsRaw.json))); return; }
+    loadStats();
 }
 
 // CSV Export
 // 엑셀 내보내기 (구글시트 동일 형식 + 스타일)
 async function exportToCSV() {
-    if (typeof XLSX === 'undefined') {
-        alert('⚠️ 엑셀 라이브러리 로딩 중입니다. 잠시 후 다시 시도해주세요.');
+    try { await loadLib('XLSX'); } catch (e) {
+        alert('⚠️ 엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해주세요.');
         return;
     }
 
@@ -2178,7 +2256,7 @@ async function exportToCSV() {
             const dateStr  = formatLocalDate(date);
             const dayIdx   = date.getDay();
             const monthDay = `${date.getMonth()+1}-${date.getDate()}`;
-            const daySchedules = schedules
+            const daySchedules = regSchedules()
                 .filter(s => s.dayOfWeek === dayIdx)
                 .sort((a, b) => a.time.localeCompare(b.time));
             daySchedules.forEach(boss => {
@@ -2255,20 +2333,19 @@ async function exportToCSV() {
         wsData.push(row2);
 
         // 데이터 행
+        const rates = exportCalcRates(attendanceData, weekStart, await exportLoadAssignDocs(weekStart));
         users.forEach(user => {
-            let attendCount = 0, totalCount = 0;
+            const rt = rates[String(user.id)] || { present: 0, rateStr: '0%' };
+            const attendCount = rt.present;
             const cells = [null, null, null]; // 이름/참석/참석률은 나중에 채움
             weekData.forEach(d => {
                 const raw    = d.attendees[String(user.id)] !== undefined
                                 ? d.attendees[String(user.id)] : d.attendees[user.id];
                 const status = normalizeStatus(raw);
                 const isO    = status === 'present' || status === 'late';
-                if (isO) attendCount++;
-                if (isO || status === 'absent') totalCount++;
                 cells.push(isO ? { v:'O', s: S_O } : { v:'', s: S_DATA });
             });
-            const rate = totalCount > 0 ? Math.round(attendCount/totalCount*100) : 0;
-            const rateStr = rate + '%';
+            const rateStr = rt.rateStr;
             cells[0] = { v: user.name,     s: S_NAME };
             cells[1] = { v: attendCount,   s: S_DATA };
             cells[2] = { v: rateStr,       s: rateStyle(rateStr) };
@@ -2538,7 +2615,8 @@ async function exportToGoogleSheets() {
         console.log('📦 출석 데이터:', Object.keys(attendanceData).length, '개');
 
         updateStatus('스크린샷 형식 생성 중...');
-        const rows = generateScreenshotFormatRows(attendanceData, weekStart);
+        const assignDocs = await exportLoadAssignDocs(weekStart);
+        const rows = generateScreenshotFormatRows(attendanceData, weekStart, assignDocs);
         
         console.log('📋 생성된 행:', rows.length, '행 x', rows[0]?.length || 0, '열');
         console.log('📋 데이터 미리보기:', rows.slice(0, 3));
@@ -2598,9 +2676,70 @@ async function exportToGoogleSheets() {
     }
 }
 
+// ===== 내보내기(구글 시트 · 엑셀)용 출석 집계 — 통계 화면(calculateStats)과 같은 규칙 =====
+//  · 출석률 = 출석 ÷ (그 서버가 참여 대상이었던 보스 수).  체크 안 한 사람도 불참으로 계산 (예전에는 "출석·불참으로 찍힌 것"만 분모라 거의 100%로 나왔음)
+//  · 서버 배정(boss_schedule_assignments)이 있으면 그 서버만 대상, 배정이 없으면 모든 서버가 대상
+//  · [통계에 포함하지 않음] 임시 출석 체크는 제외
+async function exportLoadAssignDocs(weekStart) {
+    const docs = {};
+    const keys = new Set();
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(weekStart); d.setDate(d.getDate() + i);
+        keys.add(formatDate2(getWeekStartSun(d)));
+    }
+    await Promise.all([...keys].map(async (k) => {
+        try { docs[k] = (await db.ref(getAssignPath(k)).once('value')).val() || {}; } catch (e) { docs[k] = {}; }
+    }));
+    return docs;
+}
+function exportCalcRates(attendanceData, weekStart, assignDocs) {
+    const startStr = formatLocalDate(weekStart);
+    const endD = new Date(weekStart); endD.setDate(endD.getDate() + 6);
+    const endStr = formatLocalDate(endD);
+    const SV = ['jingir', 'pandora', 'support'];
+    const serverCnt = { jingir: 0, pandora: 0, support: 0 };
+    const per = {};
+    users.forEach(u => { per[String(u.id)] = { present: 0, total: 0, rateStr: '0%' }; });
+    let allCnt = 0;
+    const attended = (v) => { const st = normalizeStatus(v); return st === 'present' || st === 'late'; };
+    Object.entries(attendanceData || {}).forEach(([key, rec]) => {
+        const dateStr = key.split('_')[0];
+        if (dateStr < startStr || dateStr > endStr) return;
+        if (!rec || rec.adhocNoStats) return;
+        const att = rec.attendees || {};
+        if (Object.keys(att).length === 0) return;
+        const bossId = key.split('_').slice(1).join('_');
+        const sunKey = formatDate2(getWeekStartSun(new Date(dateStr + 'T00:00:00')));
+        const entry = (assignDocs && assignDocs[sunKey]) ? assignDocs[sunKey][bossId] : null;
+        const assigned = entry ? (entry.assignedServers || []) : [];
+        allCnt++;
+        SV.forEach(sv => {
+            const isSv = assigned.length === 0 || assigned.includes(sv);
+            const hasAtt = !isSv && users.some(u => u.server === sv && attended(att[String(u.id)] !== undefined ? att[String(u.id)] : att[u.id]));
+            if (isSv || hasAtt) serverCnt[sv]++;
+        });
+        users.forEach(u => {
+            const uid = String(u.id);
+            const raw = att[uid] !== undefined ? att[uid] : att[u.id];
+            const ok = attended(raw);
+            const userAssigned = assigned.length === 0 || assigned.includes(u.server);
+            if (!userAssigned && !ok) return;
+            per[uid].total++;
+            if (ok) per[uid].present++;
+        });
+    });
+    users.forEach(u => {
+        const r = per[String(u.id)];
+        const den = serverCnt[u.server] || allCnt;
+        r.den = den;
+        r.rateStr = den > 0 ? (Math.round(r.present / den * 1000) / 10) + '%' : '0%';
+    });
+    return per;
+}
+
 // 스크린샷 형식 행 생성
 // 형식: 사용자별로 각 날짜/보스에 출석했는지 표시
-function generateScreenshotFormatRows(attendanceData, weekStart) {
+function generateScreenshotFormatRows(attendanceData, weekStart, assignDocs) {
     // weekStart 인자 없으면 이번 주 시작일(수요일)로 폴백
     if (!weekStart) {
         weekStart = getWeekStart();
@@ -2616,7 +2755,7 @@ function generateScreenshotFormatRows(attendanceData, weekStart) {
         const monthDay = `${date.getMonth() + 1}-${date.getDate()}`;
         
         // 해당 요일의 스케줄 가져오기
-        const daySchedules = schedules
+        const daySchedules = regSchedules()
             .filter(s => s.dayOfWeek === dayOfWeek)
             .sort((a, b) => a.time.localeCompare(b.time));
         
@@ -2662,28 +2801,14 @@ function generateScreenshotFormatRows(attendanceData, weekStart) {
     rows.push(header2);
     
     // 각 사용자별로 행 생성
+    const rates = exportCalcRates(attendanceData, weekStart, assignDocs);
     users.forEach(user => {
         const row = [];
-        
-        // 참석 통계 계산
-        let attendCount = 0;
-        let totalCount = 0;
-        
-        weekData.forEach(data => {
-            const status = normalizeStatus(data.attendees[user.id]);
-            if (status === 'present' || status === 'late') {
-                attendCount++;
-            }
-            if (status === 'present' || status === 'late' || status === 'absent') {
-                totalCount++;
-            }
-        });
-        
-        const rate = totalCount > 0 ? Math.round(attendCount / totalCount * 100) : 0;
-        
-        // 왼쪽: 이름, 참석횟수, 참석률
-        row.push(user.name, attendCount, rate + '%');
-        
+        const rt = rates[String(user.id)] || { present: 0, rateStr: '0%' };
+
+        // 왼쪽: 이름, 참석횟수, 참석률 (통계 화면과 같은 규칙)
+        row.push(user.name, rt.present, rt.rateStr);
+
         // 오른쪽: 각 보스별 출석 표시 (출석했으면 O 표시)
         weekData.forEach(data => {
             const status = normalizeStatus(data.attendees[user.id]);
@@ -2713,7 +2838,8 @@ function showBossAttendance(bossId, bossName) {
     // 이번 주 시작일(수요일)부터 다음 주 화요일까지 출석 데이터 가져오기
     const weekStart = getWeekStart();
     
-    db.ref('boss_attendance').once('value', (snapshot) => {
+    const wr = thisWeekRange();
+    attendanceRange(wr.from, wr.to).once('value', (snapshot) => {
         const allAttendanceData = snapshot.val() || {};
         
         // 이번 주의 해당 보스 출석 데이터만 필터링
@@ -2875,7 +3001,8 @@ function showUserBossCalendar(userName) {
     console.log('📅 현재 스케줄 수:', schedules.length);
     
     // Firebase에서 이번 주 수~화 출석 데이터 가져오기
-    db.ref('boss_attendance').once('value', (snapshot) => {
+    const wr = thisWeekRange();
+    attendanceRange(wr.from, wr.to).once('value', (snapshot) => {
         const attendanceData = snapshot.val() || {};
         const attendanceKeys = Object.keys(attendanceData);
         
@@ -3486,6 +3613,7 @@ function saveRelics() {
 
 // 관리페이지 보스 선택 드롭다운 채우기
 function populateAdminBossSelector() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const selector = document.getElementById('admin-boss-selector');
     if (!selector) return;
     
@@ -3706,7 +3834,7 @@ function updateExportStatus(message) {
 // Firebase에서 출석 데이터 가져오기
 async function fetchAttendanceData(startDate, endDate) {
     return new Promise((resolve, reject) => {
-        db.ref('boss_attendance').once('value', (snapshot) => {
+        attendanceRange(formatLocalDate(startDate), formatLocalDate(endDate)).once('value', (snapshot) => {
             const data = snapshot.val();
             if (!data) { resolve({}); return; }
 
@@ -4056,34 +4184,31 @@ function renderWeeklyScheduleImage() {
 
 // 관리자 미리보기 — 관리 탭을 열 때만 3개 전부 온디맨드 로드 (일반 유저는 호출 안 됨)
 function renderAdminScheduleImagePreviews() {
-    const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
+    const weekStartStr = adminWeekStr();
+    const isCur = adminWeekIsCurrent();
     ['jingir', 'pandora', 'support'].forEach(sv => {
         const el = document.querySelector(`.admin-sch-img-preview[data-server="${sv}"]`);
         if (!el) return;
-
-        if (!weeklyScheduleImageMeta[sv]) {
-            el.innerHTML = '업로드된 이미지 없음';
-            el.onclick = null;
-            return;
-        }
-
-        if (weeklyScheduleImageData[sv]) {
-            const data = weeklyScheduleImageData[sv];
-            el.innerHTML = `<img src="${data.imageBase64}" style="max-width:100%; max-height:140px; border-radius:6px;" alt="${sv}">`;
-            el.onclick = () => openScheduleImageModal(data.imageBase64);
-            return;
-        }
-
-        el.innerHTML = '불러오는 중...';
-        db.ref(getScheduleImagePath(weekStartStr, sv)).once('value').then(snap => {
-            const data = snap.val();
-            weeklyScheduleImageData[sv] = data;
+        const show = (data) => {
             if (data && data.imageBase64) {
                 el.innerHTML = `<img src="${data.imageBase64}" style="max-width:100%; max-height:140px; border-radius:6px;" alt="${sv}">`;
                 el.onclick = () => openScheduleImageModal(data.imageBase64);
             } else {
                 el.innerHTML = '업로드된 이미지 없음';
+                el.onclick = null;
             }
+        };
+
+        if (isCur && !weeklyScheduleImageMeta[sv]) { show(null); return; }
+        if (isCur && weeklyScheduleImageData[sv]) { show(weeklyScheduleImageData[sv]); return; }
+
+        el.innerHTML = '불러오는 중...';
+        el.onclick = null;
+        db.ref(getScheduleImagePath(weekStartStr, sv)).once('value').then(snap => {
+            const data = snap.val();
+            if (weekStartStr !== adminWeekStr()) return;              // 그 사이 다른 주차로 바뀌었으면 무시
+            if (isCur) weeklyScheduleImageData[sv] = data;
+            show(data);
         });
     });
 }
@@ -4249,6 +4374,21 @@ async function extractOmanTeamAssignments(imgEl, worker) {
     canvas.height = imgEl.naturalHeight || imgEl.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(imgEl, 0, 0);
+    const cellLog = [];                                    // 색 교차검증용: 읽은 칸의 위치 기록
+    _ocrRun = { ctx, cells: cellLog };
+    const ocrCell = async (group, slot, x0, y0, x1, y1) => {
+        // 먼저 줄 단위로 읽고(아래 줄부터, 정확히 맞으면 끝), 안 되면 예전 방식(칸 통째로)으로 한 번 더 → 더 확실한 쪽을 씀
+        let v = null;
+        const ln = bestTeamInLines(await ocrLinesInRegion(worker, imgEl, x0 + 4, y0 + 4, x1 - 4, y1 - 4, 34, t => { const r = scoreTeamNameMatch(t); return r && r.dist === 0; }));
+        if (ln && ln.dist === 0) { v = ln.name; _ocrDist = 0; }
+        else {
+            v = await ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1);
+            const old = (v && !v.startsWith('?')) ? _ocrDist : 9;
+            if (ln && ln.dist <= 3 && ln.dist < old) { v = ln.name; _ocrDist = ln.dist; }
+        }
+        cellLog.push({ group, slot, rect: [x0, y0, x1, y1], dist: _ocrDist });
+        return v;
+    };
 
     const calib = detectGridCalibration(ctx, canvas.width, canvas.height);
 
@@ -4266,15 +4406,15 @@ async function extractOmanTeamAssignments(imgEl, worker) {
             const yTop = scaleRefY(calib, yTopRef);
             const yBottom = scaleRefY(calib, yBottomRef);
             if (rightSlot) {
-                daySlots[leftSlot] = await ocrTeamInRegion(worker, imgEl, colLeft, yTop, colMid, yBottom);
-                daySlots[rightSlot] = await ocrTeamInRegion(worker, imgEl, colMid, yTop, colRight, yBottom);
+                daySlots[leftSlot] = await ocrCell(day, leftSlot, colLeft, yTop, colMid, yBottom);
+                daySlots[rightSlot] = await ocrCell(day, rightSlot, colMid, yTop, colRight, yBottom);
             } else {
-                daySlots[leftSlot] = await ocrTeamInRegion(worker, imgEl, colLeft, yTop, colRight, yBottom);
+                daySlots[leftSlot] = await ocrCell(day, leftSlot, colLeft, yTop, colRight, yBottom);
             }
         }
         // 신념1층/2층 — 신념 섹션 상단 행 (anchorBottom~shinSplit). 2x2 레이아웃에서 3/4층(하단 행)과 안 겹치게 분리
-        daySlots['신념1층'] = await ocrTeamInRegion(worker, imgEl, colLeft, calib.anchorBottom, colMid, calib.shinSplit);
-        daySlots['신념2층'] = await ocrTeamInRegion(worker, imgEl, colMid, calib.anchorBottom, colRight, calib.shinSplit);
+        daySlots['신념1층'] = await ocrCell(day, '신념1층', colLeft, calib.anchorBottom, colMid, calib.shinSplit);
+        daySlots['신념2층'] = await ocrCell(day, '신념2층', colMid, calib.anchorBottom, colRight, calib.shinSplit);
         result[day] = daySlots;
     }
 
@@ -4284,7 +4424,7 @@ async function extractOmanTeamAssignments(imgEl, worker) {
         const escaWidthRatio = (calib.dayBoundaries.length >= 8 ? (calib.dayBoundaries[7] - calib.dayBoundaries[6]) : 168) / 168;
         const escaRight = calib.escaLeft + 168 * escaWidthRatio + 40; // 패널 우측까지 넉넉히 포함(전체 셀 OCR)
         for (const [yTopRef, yBottomRef, name] of ESCA_ROW_SLOTS) {
-            escaSlots[name] = await ocrTeamInRegion(worker, imgEl, calib.escaLeft, scaleRefY(calib, yTopRef), escaRight, scaleRefY(calib, yBottomRef));
+            escaSlots[name] = await ocrCell('에스카로스', name, calib.escaLeft, scaleRefY(calib, yTopRef), escaRight, scaleRefY(calib, yBottomRef));
         }
     }
     result['에스카로스'] = escaSlots;
@@ -4294,7 +4434,7 @@ async function extractOmanTeamAssignments(imgEl, worker) {
     if (calib.dayBoundaries.length >= 8) {
         const satLeft = calib.dayBoundaries[6], satRight = calib.dayBoundaries[7];
         for (const [yTopRef, yBottomRef, name] of SAT_ROW_SLOTS) {
-            satSlots[name] = await ocrTeamInRegion(worker, imgEl, satLeft, scaleRefY(calib, yTopRef), satRight, scaleRefY(calib, yBottomRef));
+            satSlots[name] = await ocrCell('토요일', name, satLeft, scaleRefY(calib, yTopRef), satRight, scaleRefY(calib, yBottomRef));
         }
     }
     result['토요일'] = satSlots;
@@ -4320,28 +4460,32 @@ function applyTeamRosterFromInput() {
     const raw = inputEl.value.trim();
     if (!raw) {
         TEAM_NAME_CANDIDATES = [...DEFAULT_TEAM_NAME_CANDIDATES];
-        db.ref(`oman_team_roster/${formatLocalDate(getWeekStartSun(new Date()))}`).set(null).catch(() => {});
+        db.ref(`oman_team_roster/${adminWeekStr()}`).set(null).catch(() => {});
         return;
     }
     const names = raw.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean);
     TEAM_NAME_CANDIDATES = names.length >= 2 ? names : [...DEFAULT_TEAM_NAME_CANDIDATES];
-    db.ref(`oman_team_roster/${formatLocalDate(getWeekStartSun(new Date()))}`).set(TEAM_NAME_CANDIDATES).catch(() => {});
+    db.ref(`oman_team_roster/${adminWeekStr()}`).set(TEAM_NAME_CANDIDATES).catch(() => {});
 }
 
 // 페이지 로드 시, 이번 주에 저장해둔 팀 로스터가 있으면 입력칸에 미리 채워줌
 async function loadTeamRosterForCurrentWeek() {
     const inputEl = document.getElementById('team-roster-input');
     if (!inputEl) return;
+    const weekStartStr = adminWeekStr();
     try {
-        const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
         const snap = await db.ref(`oman_team_roster/${weekStartStr}`).once('value');
+        if (weekStartStr !== adminWeekStr()) return;              // 그 사이 주차가 바뀌었으면 무시
         const saved = snap.val();
         if (Array.isArray(saved) && saved.length >= 2) {
             inputEl.value = saved.join(',');
             TEAM_NAME_CANDIDATES = saved;
+        } else {
+            inputEl.value = '';                                    // 그 주에 저장된 팀 이름이 없으면 비움 (= 기본 고은/꼬장/정훈)
+            TEAM_NAME_CANDIDATES = [...DEFAULT_TEAM_NAME_CANDIDATES];
         }
     } catch (err) {
-        console.error('이번 주 팀 로스터 불러오기 실패:', err);
+        console.error('팀 로스터 불러오기 실패:', err);
     }
 }
 
@@ -4396,16 +4540,18 @@ function bestTeamNameMatch(text) {
 // 정말 아무 글자도 없으면(노이즈뿐) null.
 // ⚠️ 팀 이름이 매주 고정 3개가 아니라 새 이름이 등장하거나 인원수 자체가 달라지는 주가 있어서,
 //    "모르는 이름 = 실패"로 버리지 않고 "일단 읽은 대로 보여주고 사람이 확인" 하는 방식으로 설계함
+let _ocrDist = 0;                 // 방금 읽은 칸의 글자 차이 (0 = 팀 이름과 정확히 일치, 2 이상 = 비슷해서 맞춰 넣은 것 → 확인 대상)
 async function ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1, scale = 6) {
+    _ocrDist = 0;
     // 계산 오차 등으로 크롭 영역이 비정상적으로 좁으면(가로/세로 5px 미만) OCR 자체가 무의미하므로 바로 포기
     if ((x1 - x0) < 5 || (y1 - y0) < 5) return null;
 
     const cleanHangul = (t) => (t || '').replace(/\s+/g, '').replace(/[^가-힣]/g, '');
 
-    const makeCanvas = (binarize) => {
+    const makeCanvas = (binarize, thr = 180, sc = scale) => {
         const c = document.createElement('canvas');
-        c.width = (x1 - x0) * scale;
-        c.height = (y1 - y0) * scale;
+        c.width = (x1 - x0) * sc;
+        c.height = (y1 - y0) * sc;
         const ctx = c.getContext('2d');
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(imgEl, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
@@ -4414,7 +4560,7 @@ async function ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1, scale = 6) {
             const d = imgData.data;
             for (let i = 0; i < d.length; i += 4) {
                 const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                const v = lum < 180 ? 0 : 255;
+                const v = lum < thr ? 0 : 255;
                 d[i] = d[i + 1] = d[i + 2] = v;
             }
             ctx.putImageData(imgData, 0, 0);
@@ -4437,7 +4583,14 @@ async function ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1, scale = 6) {
         const rawCleanedA = cleanHangul(textA);
 
         const best = [scoreA, scoreB].filter(Boolean).sort((a, b) => a.dist - b.dist)[0];
-        if (best && best.dist <= 3) return best.name; // 알려진 3개 이름 중 하나로 확신 있게 판단됨
+        if (best && best.dist <= 3) { _ocrDist = best.dist; return best.name; } // 알려진 이름 중 하나로 판단 (차이가 크면 _ocrDist 로 확인 대상 표시)
+
+        // 🔁 여기까지 못 맞춘 칸만 — 다른 확대 배율·밝기 기준으로 더 시도 (잘 읽힌 칸은 여기 오지 않아 속도 그대로)
+        for (const [thr, sc] of [[140, 4], [210, 4], [160, 8]]) {
+            const t = await worker.recognize(makeCanvas(true, thr, sc)).then(r => r.data.text);
+            const sc2 = scoreTeamNameMatch(t);
+            if (sc2 && sc2.dist <= 2) { _ocrDist = sc2.dist; return sc2.name; }
+        }
 
         // 알려진 이름 어디에도 확신 있게 안 맞음 — 그렇다고 그냥 버리지 않고,
         // 실제로 읽힌 글자를 "미확인 추정치"로 남겨서(? 접두사) 관리자가 검토하게 함
@@ -4448,6 +4601,77 @@ async function ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1, scale = 6) {
         return null;
     }
 }
+
+// 칸 안의 글자 줄을 직접 찾아 한 줄씩 읽음 — 글자색(검정·빨강)과 줄 위치가 주마다 달라도 읽을 수 있음
+//   반환: 위에서 아래 순서의 줄 글자 배열
+async function ocrLinesInRegion(worker, imgEl, x0, y0, x1, y1, textH = 34, stopWhen = null) {      // stopWhen: 아래 줄부터 읽다가 찾으면 멈춤(빠름)
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 12 || h < 10) return [];
+    const src = document.createElement('canvas'); src.width = w; src.height = h;
+    const g = src.getContext('2d', { willReadFrequently: true });
+    g.drawImage(imgEl, x0, y0, w, h, 0, 0, w, h);
+    const im = g.getImageData(0, 0, w, h), d = im.data;
+    // 배경색 = 가장 많은 색. 배경과 많이 다를수록 진한 글자로 바꿈
+    const bins = {}; let top = null;
+    for (let i = 0; i < d.length; i += 4) {
+        const k = (d[i] >> 3) + ',' + (d[i + 1] >> 3) + ',' + (d[i + 2] >> 3);
+        const e = bins[k] || (bins[k] = { n: 0, c: [d[i], d[i + 1], d[i + 2]] });
+        if (++e.n && (!top || e.n > top.n)) top = e;
+    }
+    const ink = new Uint8Array(w * h);
+    for (let i = 0; i < ink.length; i++) {
+        const q = i * 4, diff = Math.max(Math.abs(d[q] - top.c[0]), Math.abs(d[q + 1] - top.c[1]), Math.abs(d[q + 2] - top.c[2]));
+        ink[i] = Math.min(255, Math.round(diff * 1.15));
+        d[q] = d[q + 1] = d[q + 2] = 255 - ink[i];
+    }
+    g.putImageData(im, 0, 0);
+    // 글자 줄 찾기 (칸을 나누는 가로선은 제외)
+    const rows = [];
+    for (let y = 0; y < h; y++) { let n = 0; for (let x = 0; x < w; x++) if (ink[y * w + x] > 110) n++; rows.push(n > w * 0.75 ? 0 : n); }
+    const segs = []; let st = -1;
+    for (let y = 0; y <= h; y++) {
+        const on = y < h && rows[y] > 1;
+        if (on && st < 0) st = y;
+        if (!on && st >= 0) { const last = segs[segs.length - 1]; if (last && st - last[1] <= 1) last[1] = y; else segs.push([st, y]); st = -1; }
+    }
+    const lines = [];
+    lines.tall = segs.some(([a, b]) => b - a > h * 0.55);             // 두 줄이 붙어 한 줄로 보였을 가능성
+    for (const [a, b] of (stopWhen ? segs.slice().reverse() : segs)) {
+        if (b - a < 7) continue;
+        const sc = Math.max(2, textH / (b - a)), pad = 12;
+        const c = document.createElement('canvas'); c.width = Math.round(w * sc) + pad * 2; c.height = Math.round((b - a) * sc) + pad * 2;
+        const cg = c.getContext('2d'); cg.fillStyle = 'white'; cg.fillRect(0, 0, c.width, c.height);
+        cg.drawImage(src, 0, a, w, b - a, pad, pad, Math.round(w * sc), Math.round((b - a) * sc));
+        const txt = ((await worker.recognize(c)).data.text || '').replace(/\s+/g, '');
+        if (stopWhen) lines.unshift(txt); else lines.push(txt);
+        if (stopWhen && stopWhen(txt)) break;
+    }
+    return lines;
+}
+// 줄들 가운데 팀 이름이 가장 확실한 줄 → { name, dist, line } (같으면 위쪽 줄)
+function bestTeamInLines(lines) {
+    let best = null;
+    lines.forEach((t, i) => {
+        if (/왕관|황관|룻|롯$/.test(t)) return;                         // "왕관 꼬장룻" 같은 전리품 메모는 담당 팀이 아님
+        const r = scoreTeamNameMatch(t.includes(':') ? t.slice(t.lastIndexOf(':') + 1) : t);
+        if (r && (!best || r.dist < best.dist)) best = { name: r.name, dist: r.dist, line: i };
+    });
+    return best;
+}
+// 글자 크기를 바꿔 가며 최대 3번 읽어 가장 확실한 결과를 고름
+async function ocrTeamByLines(worker, imgEl, x0, y0, x1, y1) {
+    let best = null, all = [];
+    for (const th of [34, 26, 46]) {
+        const lines = await ocrLinesInRegion(worker, imgEl, x0, y0, x1, y1, th);
+        all.push(lines);
+        const r = bestTeamInLines(lines);
+        if (r && (!best || r.dist < best.dist)) best = r;
+        if (best && best.dist === 0) break;
+    }
+    return { team: best && best.dist <= 3 ? best.name : null, dist: best ? best.dist : 9, lines: all[0] || [], all };
+}
+const OCR_BLUR = (d) => d >= 2 ? { reason: '글자가 흐릿해서 비슷한 이름으로 맞췄어요' } : null;
 
 // 개미(산란장) 담당자 텍스트 영역 — "금요일+토요일 통합헤더" 폭 대비 비율(기준 이미지에서 측정)
 const ANT_TEAM_REGION_FRAC = [0.2893, 0.594]; // [시작비율, 끝비율] — y좌표(38~58)는 제목행이라 스케일 없이 고정
@@ -4471,6 +4695,7 @@ const TEBE_TEXT_Y_REF = [455, 478];
 // 오만타워/에스카로스/토요일(색상) + 개미/신념3·4층(OCR)을 모두 포함해서 인식
 async function extractAllTeamAssignments(imgEl) {
     // OCR 엔진(워커)을 한 번만 띄워서 전체 인식 과정 동안 재사용 — 매번 새로 띄우면 엄청 느려짐
+    await loadLib('Tesseract');
     const worker = await Tesseract.createWorker('kor');
     try {
         return await extractAllTeamAssignmentsInner(imgEl, worker);
@@ -4490,80 +4715,197 @@ async function extractAllTeamAssignmentsInner(imgEl, worker) {
         return [calib.dayBoundaries[i + 1], calib.dayBoundaries[i + 2]];
     };
 
-    // 🔤 테베류(22:00) 슬롯 — 전체 셀 OCR(위에서 이미 시도)이 실패한 요일만, 팀명 줄만 좁게 잘라 재시도(노이즈 최소화)
+    const flags = {};                                       // 줄 단위로 읽은 칸의 "확인 필요" 표시 → 마지막에 검수 화면으로 전달
+    const put = (group, slot, r) => {
+        result[group] = result[group] || {};
+        result[group][slot] = r.team;
+        const f = r.team ? OCR_BLUR(r.dist) : null;
+        if (f) flags[group + '|' + slot] = f; else delete flags[group + '|' + slot];
+    };
+
+    // 테베류(22:00) — 보스 이름·시간·메모가 같이 적힌 칸이라 줄 단위로 읽음. 팀이 안 적힌 날(에카·무섬 등)은 "팀 없음"으로 처리
     for (let i = 0; i < dayNames.length; i++) {
-        const day = dayNames[i];
-        const range = getDayColRange(i);
+        const day = dayNames[i], range = getDayColRange(i);
         if (!range) continue;
-        if (!result[day]['테베류']) {
-            const [colLeft, colRight] = range;
-            const w = colRight - colLeft;
-            const x0 = colLeft + w * TEBE_TEXT_X_FRAC[0];
-            const x1 = colLeft + w * TEBE_TEXT_X_FRAC[1];
-            const y0 = scaleRefY(calib, TEBE_TEXT_Y_REF[0]);
-            const y1 = scaleRefY(calib, TEBE_TEXT_Y_REF[1]);
-            result[day]['테베류'] = await ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1, 10);
+        const r = await ocrTeamByLines(worker, imgEl, range[0] + 4, scaleRefY(calib, 421) + 5, range[1] - 4, scaleRefY(calib, 482) - 4);
+        if (r.team && r.dist <= 2) put(day, '테베류', r);
+        else {
+            const hasTeamLine = r.lines.some(t => /:/.test(t) && !/\d/.test(t));
+            result[day]['테베류'] = null;
+            if (!hasTeamLine && r.all.every(l => l.length <= 1 && !l.tall)) flags[day + '|테베류'] = { empty: true };      // 보스 이름 한 줄뿐 = 원본에 담당 팀이 없음
         }
     }
 
-    // 개미(산란장) — OCR (금요일 칸 시작 ~ 에스카로스 좌측 경계 구간의 비율 위치)
-    if (calib.dayBoundaries.length >= 6) {
-        const headerLeft = calib.dayBoundaries[5];
-        const headerRight = calib.escaLeft;
-        const headerWidth = headerRight - headerLeft;
-        const ax0 = headerLeft + headerWidth * ANT_TEAM_REGION_FRAC[0];
-        const ax1 = headerLeft + headerWidth * ANT_TEAM_REGION_FRAC[1];
-        result['개미산란장'] = { '담당': await ocrTeamInRegion(worker, imgEl, ax0, ANT_TEAM_REGION_Y[0], ax1, ANT_TEAM_REGION_Y[1]) };
-    } else {
-        result['개미산란장'] = { '담당': null };
+    // 개미(산란장) — 금·토 위의 제목 칸 전체에서 팀 이름 줄을 찾음
+    result['개미산란장'] = { '담당': null };
+    if (calib.dayBoundaries.length >= 7) {
+        const right = calib.dayBoundaries[7] || calib.escaLeft;
+        put('개미산란장', '담당', await ocrTeamByLines(worker, imgEl, calib.dayBoundaries[5] + 5, 14, right - 5, scaleRefY(calib, 68)));
     }
 
-    // 신념3층/4층 — 요일별 OCR (레이아웃이 두 가지: ①2x2 격자 - 3층 좌측/4층 우측, 같은 y band
-    //                        ②구형 우측 3단 - 2층 아래 우측에 3층/4층이 세로로 쌓임. 둘 다 시도해서 되는 쪽 채택)
+    // 신념 1~4층 — 두 가지 모양을 가로 칸막이 선으로 구분
+    //   ① 2x2 칸: 왼쪽 1층/3층, 오른쪽 2층/4층   ② 왼쪽 통칸 1층 + 오른쪽 위 2층 / 오른쪽 아래 "3층 : 팀 · 4층 : 팀" 두 줄
+    const bottomY = calib.anchorBottom + 124 * ((calib.anchorBottom - calib.anchorTop) / (REF_ANCHOR_BOTTOM - REF_ANCHOR_TOP));
+    const lineCv = document.createElement('canvas');
+    lineCv.width = imgEl.naturalWidth || imgEl.width; lineCv.height = imgEl.naturalHeight || imgEl.height;
+    const lineCtx = lineCv.getContext('2d', { willReadFrequently: true });
+    lineCtx.drawImage(imgEl, 0, 0);
+    const hasLine = (xa, xb, y) => {                         // 이 높이 근처에 칸막이 선이 있는지
+        const xs = Math.round(xa), wd = Math.round(xb - xa);
+        for (let yy = Math.round(y) - 4; yy <= Math.round(y) + 4; yy++) {
+            const px = lineCtx.getImageData(xs, yy, wd, 1).data; let n = 0;
+            for (let k = 0; k < px.length; k += 4) if (px[k] + px[k + 1] + px[k + 2] < 240) n++;
+            if (n > wd * 0.8) return true;
+        }
+        return false;
+    };
     for (let i = 0; i < dayNames.length; i++) {
-        const day = dayNames[i];
-        const range = getDayColRange(i);
+        const day = dayNames[i], range = getDayColRange(i);
         if (!range) continue;
-        const [colLeft, colRight] = range;
-        const w = colRight - colLeft;
-        const bottomY = calib.anchorBottom + 124 * ((calib.anchorBottom - calib.anchorTop) / (REF_ANCHOR_BOTTOM - REF_ANCHOR_TOP));
-
-        // ① 2x2 격자 스타일: 3층=좌측 절반, 4층=우측 절반, 같은 y band(shinSplit~bottomY)
-        const t3New = await ocrTeamInRegion(worker, imgEl, colLeft + w * 0.05, calib.shinSplit, colLeft + w * 0.48, bottomY);
-        const t4New = await ocrTeamInRegion(worker, imgEl, colLeft + w * 0.52, calib.shinSplit, colLeft + w * 0.95, bottomY);
-
-        if (t3New) result[day]['신념3층'] = t3New;
-        if (t4New) result[day]['신념4층'] = t4New;
-
-        // ② 구형 우측 3단 스타일 — ①에서 못 찾은 것만 시도
-        if (!result[day]['신념3층'] || !result[day]['신념4층']) {
-            const x0 = colLeft + w * SHINNYEOM_NAME_X_FRAC[0];
-            const x1 = colLeft + w * SHINNYEOM_NAME_X_FRAC[1];
-            for (const [slot, [yTopRef, yBottomRef]] of Object.entries(SHINNYEOM_34_Y_REF)) {
-                if (result[day][slot]) continue;
-                const y0 = scaleRefY(calib, yTopRef);
-                const y1 = scaleRefY(calib, yBottomRef);
-                result[day][slot] = await ocrTeamInRegion(worker, imgEl, x0, y0, x1, y1);
-            }
+        const [L, R] = range, M = (L + R) / 2;
+        if (hasLine(L + 8, M - 8, calib.shinSplit)) {        // ① 2x2
+            put(day, '신념3층', await ocrTeamByLines(worker, imgEl, L + 4, calib.shinSplit + 4, M - 4, bottomY - 3));
+            put(day, '신념4층', await ocrTeamByLines(worker, imgEl, M + 4, calib.shinSplit + 4, R - 4, bottomY - 3));
+        } else {                                             // ②
+            const one = await ocrTeamByLines(worker, imgEl, L + 4, calib.anchorBottom + 4, M - 4, bottomY - 3);
+            put(day, '신념1층', one);
+            const cell = (_ocrRun && _ocrRun.cells || []).find(c => c.group === day && c.slot === '신념1층');
+            if (cell) { cell.rect = [L, calib.anchorBottom, M, bottomY]; cell.dist = one.dist; }
+            const midY = (calib.shinSplit + bottomY) / 2;
+            put(day, '신념3층', await ocrTeamByLines(worker, imgEl, M + 4, calib.shinSplit + 4, R - 4, midY));
+            put(day, '신념4층', await ocrTeamByLines(worker, imgEl, M + 4, midY, R - 4, bottomY - 3));
         }
     }
 
-    // 일요일 칸 전용 텍스트 항목들 — OCR
+    // 일요일 칸 — "암살 : 팀" 줄들을 찾아 읽음 (칸 높이가 주마다 달라 줄 위치로 찾음)
     const sundaySlots = {};
     if (calib.dayBoundaries.length >= 2) {
-        const [sunLeft, sunRight] = [calib.dayBoundaries[0], calib.dayBoundaries[1]];
-        const w = sunRight - sunLeft;
-        const sx0 = sunLeft + w * SUNDAY_X_FRAC[0];
-        const sx1 = sunLeft + w * SUNDAY_X_FRAC[1];
-        for (const [name, yTopRef, yBottomRef] of SUNDAY_TEXT_REGIONS_REF) {
-            const y0 = scaleSunY(calib, yTopRef) - 8;
-            const y1 = scaleSunY(calib, yBottomRef) + 8;
-            sundaySlots[name] = await ocrTeamInRegion(worker, imgEl, sx0, y0, sx1, y1);
+        const SUN4 = ['암살', '마령', '마수', '명법'];
+        const sx0 = calib.dayBoundaries[0] + 4, sx1 = calib.dayBoundaries[1] - 4;
+        const found = {};
+        for (const th of [34, 26, 46]) {
+            const lines = (await ocrLinesInRegion(worker, imgEl, sx0, scaleRefY(calib, 112), sx1, calib.sunAnchorBottom - 3, th)).filter(t => t && !/\d{2}/.test(t));
+            lines.forEach((t, idx) => {
+                const c = t.search(/[:：;.\-]/), head = (c > 0 ? t.slice(0, c) : t.slice(0, 2)).replace(/[^가-힣]/g, ''), r = scoreTeamNameMatch(c >= 0 ? t.slice(c + 1) : t.slice(2));
+                if (!r || r.dist > 3) return;
+                let label = null, ld = 9;
+                SUN4.forEach(n => { const q = head.length === 2 ? jamoDistance(head, n) : 9; if (q < ld) { ld = q; label = n; } });
+                if (ld > 2) { if (lines.length !== 4) return; label = SUN4[idx]; }        // 이름이 흐리면 줄 순서(암살·마령·마수·명법)로
+                const score = r.dist + (ld > 2 ? 1 : 0);
+                if (!found[label] || score < found[label].dist) found[label] = { team: r.name, dist: score };
+            });
+            if (SUN4.every(n => found[n] && found[n].dist === 0)) break;
         }
+        SUN4.forEach(n => { const r = found[n]; sundaySlots[n] = r ? r.team : null; if (r && OCR_BLUR(r.dist)) flags['일요일텍스트|' + n] = OCR_BLUR(r.dist); });
+        // 성혈 레열쇠(기란·아덴·켄) — 이미지에 그 이름이 있을 때만
+        const keyLines = await ocrLinesInRegion(worker, imgEl, sx0, calib.sunAnchorBottom + 4, sx1, calib.anchorBottom - 4);
+        [['기란', '기란성혈레열쇠'], ['아덴', '아덴성혈레열쇠'], ['켄', '켄성혈레열쇠']].forEach(([w, slot]) => {
+            const i = keyLines.findIndex(t => t.includes(w)); if (i < 0) return;
+            const r = scoreTeamNameMatch(keyLines[i].split(/[:：]/)[1] || '') || scoreTeamNameMatch(keyLines[i + 1] || '');
+            sundaySlots[slot] = r && r.dist <= 3 ? r.name : null;
+        });
     }
     result['일요일텍스트'] = sundaySlots;
 
+    try { applyColorCrossCheck(result); } catch (err) { console.error('색 교차검증 건너뜀:', err); _lastOcrFlags = {}; }
+    _lastOcrFlags = Object.assign({}, flags, _lastOcrFlags);
     return result;
+}
+
+// ============================================================
+// 🎨 색·짝 교차검증 — 색이 팀을 나타내는 규칙은 이미지마다 다르므로(고정 아님),
+//    "이 이미지 안에서" 글자를 확실히 읽은 칸들로 색↔팀 대응을 스스로 학습해서 의심 칸을 찾아낸다.
+//    · 글자를 못 읽은 칸 → 같은 색 칸들이 가리키는 팀을 "색으로 추정"으로 채움 (검수 화면에서 확인)
+//    · 글자와 색이 서로 다른 칸 → 그대로 두되 "확인 필요"로 표시
+//    · 같은 줄의 두 칸이 같은 팀으로 읽힘 → "확인 필요"로 표시
+//    색 대응이 확실하지 않으면(같은 색 2칸 이상·80% 이상 일치가 아니면) 아무것도 바꾸지 않는다.
+// ============================================================
+let _ocrRun = null;
+let _lastOcrFlags = {};          // { '월|오만1층': { reason, hint?, fromColor? } }
+
+function sampleCellColor(ctx, rect) {
+    const [x0, y0, x1, y1] = rect.map(Math.round);
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 8 || h < 8) return null;
+    const ix = Math.max(2, Math.round(w * 0.08)), iy = Math.max(2, Math.round(h * 0.1));
+    const data = ctx.getImageData(x0 + ix, y0 + iy, w - 2 * ix, h - 2 * iy).data;
+    const bins = {};
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        if (0.299 * r + 0.587 * g + 0.114 * b < 130) continue;           // 글자(어두운 픽셀)는 제외
+        const k = (r >> 4) + ',' + (g >> 4) + ',' + (b >> 4);
+        const e = bins[k] || (bins[k] = { n: 0, r: 0, g: 0, b: 0 });
+        e.n++; e.r += r; e.g += g; e.b += b; total++;
+    }
+    if (total < 30) return null;
+    let top = null;
+    Object.values(bins).forEach(e => { if (!top || e.n > top.n) top = e; });
+    if (top.n < total * 0.3) return null;                                  // 한 가지 색이 우세하지 않으면 포기
+    const rgb = [top.r / top.n, top.g / top.n, top.b / top.n];
+    const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    if (lum > 232) return null;                                            // 흰색/연한 크림(채움 없음)은 색 정보 없음
+    return rgb;
+}
+
+function applyColorCrossCheck(result) {
+    _lastOcrFlags = {};
+    const run = _ocrRun; _ocrRun = null;
+    if (!run || !run.cells.length) return;
+    const valOf = (c) => (result[c.group] || {})[c.slot];
+    const isExact = (v) => typeof v === 'string' && v && !v.startsWith('?');
+    const dist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+
+    // 1) 칸 색 샘플링 → 비슷한 색끼리 묶기
+    const clusters = [];
+    run.cells.forEach(c => {
+        let rgb = null;
+        try { rgb = sampleCellColor(run.ctx, c.rect); } catch (e) { rgb = null; }
+        if (!rgb) return;
+        let k = clusters.find(k => dist(k.rgb, rgb) < 36);
+        if (!k) { k = { rgb, members: [] }; clusters.push(k); }
+        k.members.push(c);
+    });
+
+    // 2) 색마다 "확실히 읽은 칸들이 가리키는 팀" 학습 (확실 = 2칸 이상, 80% 이상 일치)
+    clusters.forEach(k => {
+        const votes = {};
+        k.members.forEach(c => { const v = valOf(c); if (isExact(v) && !(c.dist > 0)) votes[v] = (votes[v] || 0) + 1; });     // 정확히 읽은 칸만 근거로 씀
+        const entries = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+        const sum = entries.reduce((t, e) => t + e[1], 0);
+        if (!entries.length || entries[0][1] < 2 || entries[0][1] / sum < 0.8 || entries[0][1] < k.members.length * 0.3) return;
+        const team = entries[0][0];
+        k.members.forEach(c => {
+            const v = valOf(c), key = c.group + '|' + c.slot;
+            if (!v) {                                                          // 글자를 못 읽음 → 색으로 추정해서 채움
+                result[c.group][c.slot] = '?' + team;
+                _lastOcrFlags[key] = { reason: `같은 색 칸들이 모두 "${team}" → 색으로 추정`, fromColor: true };
+            } else if (isExact(v) && v !== team && c.dist > 0) {              // 비슷하게 맞춘 글자보다 색이 더 확실
+                result[c.group][c.slot] = '?' + team;
+                _lastOcrFlags[key] = { reason: `글자가 흐릿해서 색으로 추정 (${team})`, fromColor: true };
+            } else if (isExact(v) && v !== team) {                             // 글자와 색이 다름
+                _lastOcrFlags[key] = { reason: `색은 ${team}인데 글자는 ${v}로 읽힘` };
+            } else if (typeof v === 'string' && v.startsWith('?') && v.slice(1) !== team) {
+                result[c.group][c.slot] = '?' + team;                          // 글자가 애매하면 색이 가리키는 팀을 추정값으로
+                _lastOcrFlags[key] = { reason: `글자는 "${v.slice(1)}"로 읽혔지만 색은 ${team}`, hint: team, fromColor: true };
+            } else if (isExact(v)) c.colorOk = true;                           // 글자와 색이 일치 → 흐릿해도 확실
+        });
+    });
+
+    run.cells.forEach(c => {                                                   // 비슷한 이름으로 맞춘 칸인데 색으로도 확인이 안 되면 표시
+        const key = c.group + '|' + c.slot;
+        if (c.dist >= 2 && !c.colorOk && isExact(valOf(c)) && !_lastOcrFlags[key]) _lastOcrFlags[key] = OCR_BLUR(c.dist);
+    });
+
+    // 3) 같은 줄의 두 칸(예: 오만1층/오만6층)이 같은 팀이면 의심
+    ['월', '화', '수', '목', '금'].forEach(day => {
+        const d = result[day]; if (!d) return;
+        OMAN_ROW_SLOTS.concat([[0, 0, '신념3층', '신념4층']]).forEach(([, , l, r]) => {
+            if (r && isExact(d[l]) && d[l] === d[r]) {
+                [l, r].forEach(sl => { const key = day + '|' + sl; if (!_lastOcrFlags[key]) _lastOcrFlags[key] = { reason: `같은 줄 두 칸이 모두 ${d[l]}로 읽힘` }; });
+            }
+        });
+    });
 }
 // 인식 실패(null) + 확신 없는 추정치(?접두사) 항목을 "새 이름 추정" / "완전 실패" 두 그룹으로 분리
 // (팀 이름이 매주 고정 3개가 아니라 새 이름/다른 인원수가 나올 수 있어서,
@@ -4585,61 +4927,125 @@ function findNullSlots(assignments) {
 }
 
 let _ocrReviewResolve = null;
+let _ocrRv = null;   // 확인 화면 상태 { rows, draft, touched, tab }
 
-// 인식 실패/미확인 항목을 관리자가 직접 고르거나 새 이름을 확인할 수 있는 모달을 띄우고,
-// 최종(보정된) 인식 결과를 반환하는 Promise
-function showOcrReviewModal(assignments) {
-    const { guessed, failed } = findNullSlots(assignments);
-    if (guessed.length === 0 && failed.length === 0) return Promise.resolve(assignments); // 검토할 항목 없으면 바로 통과
+function _ocrEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+// 인식 결과 확인 화면: 원본 이미지와 나란히 놓고, 전체 결과를 한눈에 보면서 의심 칸(❓못 읽음 · 🤔추정 · 🆕새 이름)만 골라 고침
+//  - 칸마다 팀 이름 버튼을 한 번 누르면 바로 고쳐짐 / 마지막에 [확인 완료] 한 번으로 저장
+function showOcrReviewModal(assignments, imageSrc, ctx) {
+    const rows = [];
+    const flags = (ctx && ctx.flags) || _lastOcrFlags || {};
+    _lastOcrFlags = {};                                           // 한 번 보여주면 비움 (다음 업로드에 섞이지 않게)
+    Object.entries(assignments).forEach(([day, slots]) => {
+        if (day === '_calib' || !slots || typeof slots !== 'object') return;
+        Object.entries(slots).forEach(([slot, team]) => {
+            let kind = 'ok', guess = '';
+            const fl = flags[day + '|' + slot] || null;
+            if (!team) kind = (fl && fl.empty) ? 'ok' : 'fail';              // 원본에 담당 팀이 안 적힌 칸(에카 등)은 확인 대상이 아님
+            else if (typeof team === 'string' && team.startsWith('?')) { kind = 'guess'; guess = team.slice(1); }
+            else if (typeof team === 'string' && TEAM_NAME_CANDIDATES.length && !TEAM_NAME_CANDIDATES.includes(team)) kind = 'new';
+            else if (fl) kind = 'warn';
+            const row = { day, slot, kind, guess, orig: kind === 'guess' ? null : (team || null), note: (fl && fl.reason) || '' };
+            if (kind === 'guess' && fl && fl.fromColor) { row.fromColor = true; row.orig = guess; }   // 색으로 추정한 값은 미리 선택해 둠(확인 전까지 '확인 필요' 유지)
+            rows.push(row);
+        });
+    });
+    if (rows.length === 0) return Promise.resolve(assignments);
 
     const modal = document.getElementById('ocr-review-modal');
-    const listEl = document.getElementById('ocr-review-list');
-
-    const guessedHtml = guessed.length === 0 ? '' : `
-        <div style="font-weight:bold; color:#2c3e50; margin:6px 0 8px;">🆕 새로운 이름 감지 (${guessed.length}건) — 이렇게 읽었어요, 확인해주세요</div>
-        ${guessed.map((item, i) => `
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:#eaf6ff; border-radius:6px; margin-bottom:6px;">
-                <span style="font-size:0.9rem; color:#2c3e50;">${item.day} · ${item.slot}</span>
-                <span style="font-size:0.85rem; color:#7f8c8d;">"${item.guess}" 로 읽힘 →</span>
-                <input type="text" id="ocr-guess-text-${i}" class="input-text" style="width:110px; margin-bottom:0; padding:6px 10px;" value="${item.guess}">
-            </div>
-        `).join('')}
-    `;
-
-    const failedHtml = failed.length === 0 ? '' : `
-        <div style="font-weight:bold; color:#2c3e50; margin:14px 0 8px;">❓ 인식 실패 (${failed.length}건) — 직접 선택해주세요</div>
-        ${failed.map((item, i) => `
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:#fff8e6; border-radius:6px; margin-bottom:6px;">
-                <span style="font-size:0.9rem; color:#2c3e50;">${item.day} · ${item.slot}</span>
-                <select id="ocr-failed-select-${i}" class="input-text" style="width:auto; margin-bottom:0; padding:6px 10px;">
-                    <option value="">미배정</option>
-                    <option value="고은">고은</option>
-                    <option value="꼬장">꼬장</option>
-                    <option value="정훈">정훈</option>
-                </select>
-            </div>
-        `).join('')}
-    `;
-
-    listEl.innerHTML = guessedHtml + failedHtml;
-
+    _ocrRv = { rows, assignments, touched: new Set(), tab: 'flag', imageSrc: imageSrc || '', ctx: ctx || {} };
+    rows.forEach(r => { r.value = r.orig; });
+    if (!rows.some(r => r.kind !== 'ok')) _ocrRv.tab = 'all';
+    renderOcrReview();
     modal.style.display = 'flex';
+
+    const listEl = document.getElementById('ocr-review-list');
+    listEl.onclick = (ev) => {
+        const btn = ev.target.closest('[data-i]');
+        if (!btn || !_ocrRv) return;
+        const i = Number(btn.dataset.i), r = _ocrRv.rows[i];
+        let v = btn.dataset.v;
+        if (v === '__custom') {
+            const t = prompt(`${r.day} · ${r.slot} 담당 팀 이름을 직접 입력하세요`, r.value || r.guess || '');
+            if (t === null) return;
+            v = t.trim();
+        }
+        r.value = v || null;
+        _ocrRv.touched.add(i);
+        renderOcrReview();
+    };
     return new Promise(resolve => {
         _ocrReviewResolve = () => {
-            guessed.forEach((item, i) => {
-                const txt = document.getElementById(`ocr-guess-text-${i}`);
-                const val = txt ? txt.value.trim() : item.guess;
-                assignments[item.day][item.slot] = val || null;
-            });
-            failed.forEach((item, i) => {
-                const sel = document.getElementById(`ocr-failed-select-${i}`);
-                assignments[item.day][item.slot] = (sel ? sel.value : '') || null;
-            });
+            rows.forEach(r => { assignments[r.day][r.slot] = r.value || null; });   // 못 고친 ❓/🤔 칸은 미배정으로 남음
             modal.style.display = 'none';
+            listEl.onclick = null;
+            _ocrRv = null;
             resolve(assignments);
         };
     });
 }
+
+function ocrReviewAcceptGuesses() {
+    if (!_ocrRv) return;
+    _ocrRv.rows.forEach((r, i) => {
+        if (r.kind === 'guess' && !_ocrRv.touched.has(i)) { r.value = r.guess || r.value; _ocrRv.touched.add(i); }
+    });
+    renderOcrReview();
+}
+function ocrReviewSetTab(tab) { if (_ocrRv) { _ocrRv.tab = tab; renderOcrReview(); } }
+
+function renderOcrReview() {
+    const rv = _ocrRv; if (!rv) return;
+    const listEl = document.getElementById('ocr-review-list');
+    const head = document.getElementById('ocr-review-head');
+    const flagged = rv.rows.map((r, i) => ({ r, i })).filter(x => x.r.kind !== 'ok');
+    const pending = flagged.filter(x => !rv.touched.has(x.i));
+    const kindBadge = { fail: '❓ 못 읽음', guess: '🤔 이렇게 읽었어요', new: '🆕 새 이름', warn: '⚠️ 다시 확인' };
+    const kindBg = { fail: '#fff3cd', guess: '#eaf6ff', new: '#f3e8ff', warn: '#ffeaea', ok: 'white' };
+
+    const ctx = rv.ctx || {};
+    const svNames = { jingir: '진기르', pandora: '판도라', support: '지원' };
+    head.innerHTML = `<div style="font-size:0.82rem; color:#7f8c8d; margin-bottom:8px;">${ctx.weekLabel ? _ocrEsc(ctx.weekLabel) + ' · ' : ''}${ctx.serverKey ? (svNames[ctx.serverKey] || _ocrEsc(ctx.serverKey)) + ' 서버' : ''}</div>`
+        + `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">`
+        + `<button type="button" onclick="ocrReviewSetTab('flag')" style="padding:6px 12px; border-radius:16px; border:1.5px solid ${pending.length ? '#e67e22' : '#27ae60'}; background:${rv.tab === 'flag' ? (pending.length ? '#e67e22' : '#27ae60') : 'white'}; color:${rv.tab === 'flag' ? 'white' : (pending.length ? '#d35400' : '#1e8449')}; font-weight:bold; font-size:0.82rem; cursor:pointer;">${pending.length ? '⚠️ 확인 필요 ' + pending.length + '칸' : '✅ 확인 필요한 칸 없음'}</button>`
+        + `<button type="button" onclick="ocrReviewSetTab('all')" style="padding:6px 12px; border-radius:16px; border:1.5px solid #5d6d7e; background:${rv.tab === 'all' ? '#5d6d7e' : 'white'}; color:${rv.tab === 'all' ? 'white' : '#5d6d7e'}; font-weight:bold; font-size:0.82rem; cursor:pointer;">전체 보기 (${rv.rows.length}칸)</button>`
+        + (pending.some(x => x.r.kind === 'guess') ? `<button type="button" onclick="ocrReviewAcceptGuesses()" style="padding:6px 12px; border-radius:16px; border:1.5px dashed #2980b9; background:white; color:#2980b9; font-weight:bold; font-size:0.82rem; cursor:pointer;">🤔 추정값 모두 맞아요</button>` : '')
+        + `</div>`;
+
+    const opts = TEAM_NAME_CANDIDATES.slice();
+    const chip = (i, v, label, sel, dashed) => `<button type="button" data-i="${i}" data-v="${_ocrEsc(v)}" style="padding:5px 11px; border-radius:14px; border:1.5px ${dashed ? 'dashed' : 'solid'} ${sel ? '#2980b9' : '#bdc3c7'}; background:${sel ? '#2980b9' : 'white'}; color:${sel ? 'white' : '#2c3e50'}; font-size:0.82rem; font-weight:${sel ? 'bold' : 'normal'}; cursor:pointer;">${_ocrEsc(label)}</button>`;
+    const show = rv.rows.map((r, i) => ({ r, i })).filter(x => rv.tab === 'all' || x.r.kind !== 'ok');
+    let html = '', lastDay = null;
+    if (show.length === 0) html = `<div style="padding:18px; text-align:center; color:#27ae60; font-weight:bold;">확인이 필요한 칸이 없어요. 원본과 한 번 훑어보고 [확인 완료]를 눌러주세요.</div>`;
+    show.forEach(({ r, i }) => {
+        if (r.day !== lastDay) { html += `<div style="font-weight:bold; margin:12px 0 4px; color:#2980b9;">${_ocrEsc(r.day)}</div>`; lastDay = r.day; }
+        const done = rv.touched.has(i);
+        const bg = (r.kind !== 'ok' && !done) ? kindBg[r.kind] : 'white';
+        const cur = r.value;
+        const choices = opts.slice();
+        if (cur && !choices.includes(cur)) choices.push(cur);
+        let chips = choices.map(o => chip(i, o, o, cur === o)).join('');
+        if (r.kind === 'guess' && r.guess && !choices.includes(r.guess)) chips += chip(i, r.guess, `"${r.guess}" 맞아요`, false, true);
+        chips += chip(i, '', '미배정', !cur && (done || r.kind === 'ok'));
+        chips += chip(i, '__custom', '✏️', false);
+        html += `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:7px 9px; background:${bg}; border-bottom:1px solid #f0f0f0; border-radius:6px;">`
+            + `<span style="font-size:0.85rem; color:#2c3e50; min-width:86px;">${_ocrEsc(r.slot)}${(r.kind !== 'ok' && !done) ? `<span style="display:block; font-size:0.7rem; color:#95a5a6;">${kindBadge[r.kind]}${r.note ? ' · ' + _ocrEsc(r.note) : ''}</span>` : ''}</span>`
+            + `<span style="display:flex; gap:5px; flex-wrap:wrap;">${chips}</span></div>`;
+    });
+    listEl.innerHTML = html;
+
+    const img = document.getElementById('ocr-review-img');
+    if (img && img.dataset.src !== rv.imageSrc) { img.src = rv.imageSrc; img.dataset.src = rv.imageSrc; }
+    const okBtn = document.getElementById('ocr-review-ok');
+    if (okBtn) {                                                  // 확인하지 않은 칸: 값이 선택돼 있으면 그 값으로, 비어 있으면 미배정으로 저장됨
+        const empty = pending.filter(x => !x.r.value).length, kept = pending.length - empty;
+        okBtn.textContent = !pending.length ? '✅ 확인 완료 — 저장'
+            : '저장 (' + [kept ? `확인 안 한 ${kept}칸은 지금 선택된 값으로` : '', empty ? `${empty}칸은 미배정으로` : ''].filter(Boolean).join(', ') + ')';
+    }
+}
+
+function ocrReviewZoom() { if (_ocrRv && _ocrRv.imageSrc) openScheduleImageModal(_ocrRv.imageSrc); }
 
 function confirmOcrReview() {
     if (_ocrReviewResolve) { _ocrReviewResolve(); _ocrReviewResolve = null; }
@@ -4689,7 +5095,8 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
             const base64 = canvas.toDataURL('image/jpeg', 0.7);
-            const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
+            const weekStartStr = adminWeekStr();                      // 맨 위에서 고른 주차에 저장 (이번 주가 아닐 수도 있음)
+            const isCurWeek = adminWeekIsCurrent();
 
             const updates = {};
             updates[getScheduleImagePath(weekStartStr, serverKey)] = {
@@ -4706,7 +5113,7 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
                 applyTeamRosterFromInput(); // 이번 주 팀 이름이 입력돼 있으면 그 기준으로, 없으면 기본 3명
                 omanAssignments = await extractAllTeamAssignments(img); // 리사이즈 전 원본 img 사용
                 delete omanAssignments._calib;
-                omanAssignments = await showOcrReviewModal(omanAssignments); // 인식 실패 항목 관리자 확인/보정
+                omanAssignments = await showOcrReviewModal(omanAssignments, e.target.result, { serverKey, weekLabel: adminWeekLabel() }); // 원본과 나란히 보면서 확인/보정
                 omanAssignments = sanitizeUnconfirmedGuesses(omanAssignments); // 혹시 남은 "?추정치" 안전하게 정리
                 updates[`oman_team_assignments/${weekStartStr}/${serverKey}`] = omanAssignments;
             } catch (err) {
@@ -4716,18 +5123,23 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
             }
 
             db.ref().update(updates).then(() => {
-                let msg = `✅ ${serverKey} 서버 스케줄 이미지가 업로드되었습니다!`;
+                let msg = `✅ ${serverKey} 서버 스케줄 이미지가 업로드되었습니다! (${adminWeekLabel()})`;
                 if (omanAssignments) {
                     msg += `\n\n🎨🔤 담당 팀 자동 인식 결과:\n` + buildOmanAssignmentPreviewText(omanAssignments);
                     msg += `\n\n(인식이 잘못됐다면 관리자에게 알려주세요)`;
+                } else {
+                    msg += `\n\n⚠️ 이미지는 올라갔지만 담당 팀은 읽지 못했습니다. 인터넷 연결을 확인한 뒤 이미지를 다시 올리거나, 아래 ③ 달력에서 담당 팀을 직접 골라주세요.`;
                 }
                 alert(msg);
                 inputEl.value = '';
-                weeklyScheduleImageMeta[serverKey] = true;
-                weeklyScheduleImageData[serverKey] = updates[getScheduleImagePath(weekStartStr, serverKey)];
-                renderScheduleImageTabs();
-                if (currentScheduleImageServer === serverKey) renderWeeklyScheduleImage();
+                if (isCurWeek) {                                          // 길드원 화면은 이번 주 이미지만 보여주므로, 이번 주일 때만 갱신
+                    weeklyScheduleImageMeta[serverKey] = true;
+                    weeklyScheduleImageData[serverKey] = updates[getScheduleImagePath(weekStartStr, serverKey)];
+                    renderScheduleImageTabs();
+                    if (currentScheduleImageServer === serverKey) renderWeeklyScheduleImage();
+                }
                 renderAdminScheduleImagePreviews();
+                if (typeof refreshWeekSetupUI === 'function') refreshWeekSetupUI(true);    // 담당 팀 표도 새 인식 결과로
             }).catch(err => {
                 alert('⚠️ 업로드 실패: ' + err.message);
             });
@@ -4738,16 +5150,19 @@ function uploadWeeklyScheduleImage(inputEl, serverKey) {
 }
 
 function deleteWeeklyScheduleImage(serverKey) {
-    if (!confirm(`${serverKey} 서버 스케줄 이미지를 삭제하시겠습니까?`)) return;
-    const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
+    if (!confirm(`${serverKey} 서버 스케줄 이미지를 삭제하시겠습니까?\n(${adminWeekLabel()})`)) return;
+    const weekStartStr = adminWeekStr();
+    const isCurWeek = adminWeekIsCurrent();
     const updates = {};
     updates[getScheduleImagePath(weekStartStr, serverKey)] = null;
     updates[getScheduleMetaPath(weekStartStr, serverKey)] = null;
     db.ref().update(updates).then(() => {
-        weeklyScheduleImageMeta[serverKey] = false;
-        weeklyScheduleImageData[serverKey] = null;
-        renderScheduleImageTabs();
-        if (currentScheduleImageServer === serverKey) renderWeeklyScheduleImage();
+        if (isCurWeek) {
+            weeklyScheduleImageMeta[serverKey] = false;
+            weeklyScheduleImageData[serverKey] = null;
+            renderScheduleImageTabs();
+            if (currentScheduleImageServer === serverKey) renderWeeklyScheduleImage();
+        }
         renderAdminScheduleImagePreviews();
     });
 }
@@ -4783,6 +5198,7 @@ function loadWeekAssignment() {
 // [{floor:'1', team:'정훈'}, {floor:'6', team:'고은'}] 형태. 인식 불가하면 null.
 // 판도라/지원은 아직 이 형식의 이미지가 캘리브레이션되어 있지 않아 null 반환.
 function getOmanTeamForSchedule(schedule, serverKey) {
+    if (schedule && schedule.adhoc) return null;           // 관리자 임시 출석 체크는 담당 팀 개념이 없음
     // 서버별로 각자 올린 이미지에서 인식한 결과를 사용 (진기르/판도라/지원 다 지원)
     const serverCache = omanTeamAssignmentCache[serverKey];
     if (!serverCache) return null; // 이 서버는 아직 인식 데이터가 없음(이미지 미업로드 등)
@@ -5220,39 +5636,93 @@ function updateMyNameDisplay() {
                 style="${style}">${s.label}</button>`;
         }).join('');
 
-        // 현재 진행 중인 보스가 선택된 서버 담당인지 확인 (쟁참석은 스케줄 무관 허용)
-        const currentBossForQuick = schedules.find(s => s.id === currentScheduleId);
+        // 출석 버튼: 이름 카드 안에 같이 둠 (어느 버튼이 누구 것인지 바로 보이게). 진행 중인 보스가 없으면 회색 + 다음 보스 안내 (눌러도 안내만 뜨고, 시간이 막 바뀐 경우엔 다시 확인함)
+        const bBase = 'width:100%;padding:12px;border:none;border-radius:8px;font-size:1rem;font-weight:bold;margin:0;';
         let quickBtnHtml;
         if (!exists) {
-            quickBtnHtml = `<button disabled style="width:100%;padding:20px;background:#bdc3c7;color:white;border:none;border-radius:8px;cursor:not-allowed;font-size:0.95rem;font-weight:bold;">⭕ 출석하기</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" disabled style="${bBase}background:#bdc3c7;color:white;cursor:not-allowed;">⭕ 출석하기</button>`;
         } else if (isAttended) {
-            quickBtnHtml = `<button disabled style="width:100%;padding:20px;background:#27ae60;color:white;border:none;border-radius:8px;cursor:not-allowed;font-size:0.95rem;font-weight:bold;">✅ 출석 완료</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" disabled style="${bBase}background:#27ae60;color:white;cursor:not-allowed;">✅ 출석 완료</button>`;
+        } else if (!currentScheduleId) {
+            const nh = nextBossHint();
+            quickBtnHtml = `<button data-attend-btn="1" data-no-boss="1" data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="${bBase}background:#ecf0f1;color:#7f8c8d;cursor:pointer;font-size:0.9rem;">🔕 지금은 출석 시간이 아니에요${nh ? '<span style="display:block;font-size:0.76rem;font-weight:normal;margin-top:2px;">' + nh + '</span>' : ''}</button>`;
         } else {
-            quickBtnHtml = `<button data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="width:100%;padding:20px;background:#16a085;color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.95rem;font-weight:bold;">⭕ 출석하기</button>`;
+            quickBtnHtml = `<button data-attend-btn="1" data-quick-name="${safeName}" data-slot-id="${slotId}" onclick="quickAttendanceByName('${safeName}', '${slotId}')" style="${bBase}background:#16a085;color:white;cursor:pointer;">⭕ 출석하기</button>`;
         }
+
+        const svLabel = (serverNames[activeServer] || '서버 선택');
+        const svColor = serverColors[activeServer] || '#95a5a6';
+        const srvOpen = !!(window._mnSrvOpen && window._mnSrvOpen.has(name));
+        const badge = `<button type="button" data-srv-badge="1" title="눌러서 서버 변경" onclick="toggleQuickServerBox('${safeName}')" style="padding:3px 9px; border-radius:12px; border:none; background:${svColor}; color:white; font-size:0.8rem; font-weight:bold; cursor:pointer;">${svLabel} ▾</button>`;
 
         return {
             cardHtml: `
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <span style="font-weight:bold; color:#2c3e50; font-size:1.43rem;">${name} ${warningIcon}</span>
-                        <button onclick="removeMyName('${safeName}')" style="padding:3px 8px; background:transparent; border:1px solid #aaa; color:#888; border-radius:4px; cursor:pointer; font-size:0.75rem;">해제</button>
+                <div data-name-row="1" style="background:white; border:1px solid #f1e2b0; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-weight:bold; color:#2c3e50; font-size:1.2rem; white-space:nowrap;">${name} ${warningIcon}</span>
+                        ${badge}
+                        <button onclick="removeMyName('${safeName}')" style="margin-left:auto; padding:3px 8px; background:transparent; border:1px solid #aaa; color:#888; border-radius:4px; cursor:pointer; font-size:0.75rem;">해제</button>
                     </div>
-                    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    <div data-srv-box="1" style="display:${srvOpen ? 'flex' : 'none'}; gap:4px; flex-wrap:wrap; margin-top:8px;">
                         ${serverToggleBtns}
                     </div>
+                    <div style="margin-top:auto; padding-top:8px;">${quickBtnHtml}</div>
                 </div>`,
-            btnHtml: quickBtnHtml
+            btnHtml: ''
         };
     });
 
     list.innerHTML = slotItems.map(item => item.cardHtml).join('');
 
-    // 출석하기 버튼을 별도 영역에 렌더링 (전체 폭)
+    // 예전에는 출석하기 버튼을 별도 영역에 따로 그렸지만, 이제는 이름 카드 안에 있으므로 비워 둠 (영역 자체는 다른 코드가 참조하므로 남겨 둠)
     const btnArea = document.getElementById('quick-attend-btn-area');
-    if (btnArea) {
-        btnArea.innerHTML = slotItems.map(item => item.btnHtml).join('');
-    }
+    if (btnArea) btnArea.innerHTML = '';
+}
+
+// 서버 변경칸 열기/접기 (이름 카드의 서버 표시를 눌렀을 때)
+function toggleQuickServerBox(name) {
+    const set = window._mnSrvOpen || (window._mnSrvOpen = new Set());
+    if (set.has(name)) set.delete(name); else set.add(name);
+    updateMyNameDisplay();
+}
+
+// 오늘 아직 출석이 열리지 않은 가장 가까운 보스 안내 문구 (없으면 '')
+function nextBossHint() {
+    try {
+        const now = getEffectiveNow(), cur = now.getHours() * 60 + now.getMinutes();
+        let best = null;
+        schedules.filter(s => s.dayOfWeek === now.getDay() && s.time).forEach(s => {
+            const p = String(s.time).split(':').map(Number), t = p[0] * 60 + p[1], win = bossWindow(s), open = t - win.before;
+            if (open > cur && (!best || open < best.open)) best = { s: s, t: t, open: open };
+        });
+        const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        return best ? `다음 보스 ${hm(best.t)} · 출석은 ${hm(best.open)}부터` : '오늘 남은 보스가 없어요';
+    } catch (e) { return ''; }
+}
+
+// "진행 중인 보스 없음" 배너용: 다음 보스 이름 + 담당 팀, 그리고 우리 팀(OUR_TEAM_NAME)이 맡은 다음 보스 (HTML)
+function nextBossRichHtml() {
+    try {
+        const escHtmlLocal = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const now = getEffectiveNow(), cur = now.getHours() * 60 + now.getMinutes();
+        const ms = (typeof getMyServer === 'function' && getMyServer()) || 'jingir', vs = window._viewServer || ms;
+        const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        const list = schedules.filter(x => x.dayOfWeek === now.getDay() && x.time).map(x => {
+            const p = String(x.time).split(':').map(Number), t = p[0] * 60 + p[1], res = getOmanTeamForSchedule(x, vs);
+            return { s: x, t: t, open: t - bossWindow(x).before, res: res, ours: !!(res && res.some(r => r.team === OUR_TEAM_NAME)) };
+        }).sort((a, b) => a.t - b.t);
+        const nxt = list.filter(x => x.open > cur).sort((a, b) => a.open - b.open)[0];
+        if (!nxt) return '';
+        const nm = (x) => escHtmlLocal(getBossDisplayName(x.s, ms));
+        const ourTag = '<span style="font-size:0.66rem; color:#fff; background:#2980b9; padding:1px 7px; border-radius:9px; font-weight:bold; margin-left:4px;">★ ' + escHtmlLocal(OUR_TEAM_NAME) + '팀</span>';
+        let h = `<span style="flex-basis:100%; font-size:0.8rem; color:#2c3e50;"><b>${nm(nxt)}</b> ${buildOmanTeamBadgeHtml(nxt.res, false, true).replace("font-size:0.85rem", "font-size:0.8rem")}${nxt.ours ? ourTag : ''}</span>`;
+        if (!nxt.ours) {
+            const mine = list.find(x => x.t > cur && x.ours);
+            if (mine) h += `<span style="flex-basis:100%; font-size:0.76rem; color:#2980b9;">★ ${escHtmlLocal(OUR_TEAM_NAME)}팀 다음 보스 <b>${hm(mine.t)}</b> · ${nm(mine)}</span>`;
+            else h += `<span style="flex-basis:100%; font-size:0.74rem; color:#95a5a6;">오늘 남은 ${escHtmlLocal(OUR_TEAM_NAME)}팀 보스는 없어요</span>`;
+        }
+        return h;
+    } catch (e) { return ''; }
 }
 
 // 모달 닫기
@@ -5290,8 +5760,9 @@ function quickAttendanceByName(name, slotId) {
         alert(`사용자 "${name}"을 찾을 수 없습니다.`);
         return;
     }
+    if (!currentScheduleId) { try { refreshTimeBasedUI(); } catch (e) { /* 무시 */ } }       // 출석 시간이 막 열린 직후라 화면이 아직 모르는 경우를 위해 한 번 다시 확인
     if (!currentScheduleId) {
-        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.');
+        alert('현재 진행 중인 보스가 없습니다.\n\n출석은 ' + ATTEND_WINDOW_GENERIC + '.' + (nextBossHint() ? '\n\n' + nextBossHint() : ''));
         return;
     }
 
@@ -5539,6 +6010,7 @@ function selectQuickServer(name, serverKey, slotId) {
         slots[slotIdx].server = serverKey;
         setMyNames(slots);
         window._viewServer = serverKey || getMyServer() || 'jingir';
+        if (window._mnSrvOpen) window._mnSrvOpen.delete(name);                 // 서버를 골랐으면 변경칸을 접음
         renderTodaySchedules();
         updateMyNameDisplay();
     }
@@ -5573,6 +6045,7 @@ function previewScheduleImage(input) {
 
 // AI 분석 실행
 async function analyzeScheduleImage() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!scheduleImgBase64) return;
 
     // 관리자 확인
@@ -5852,8 +6325,10 @@ const DAY_NAMES = ['일','월','화','수','목','금','토'];
 
 // 서버 선택
 function selectAssignServer(serverKey) {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     currentAssignServer = serverKey;
     assignSelected = new Set();
+    if (typeof refreshWeekSetupUI === 'function') refreshWeekSetupUI(true);   // 이미지·담당 팀 표도 이 서버로
 
     // 버튼 스타일 업데이트
     ['jingir','pandora','support'].forEach(sv => {
@@ -5910,7 +6385,144 @@ function selectAssignServer(serverKey) {
 }
 
 // 달력 렌더링
+// ============================================================
+// 👥 ③ 담당 서버 배정 달력에 "이미지에서 인식한 담당 팀" 표시 + 그 자리에서 바로 수정
+//    (고른 주차·서버 기준. 데이터는 oman_team_assignments/{주}/{서버} — ④ 담당 팀 확인·수정과 같은 데이터)
+// ============================================================
+let assignTeamData = null;          // null = 아직 안 불러옴 / {} = 저장된 인식 결과 없음
+let assignTeamEditKey = null;       // 지금 고치는 칸 { group, slot, label }
+
+async function loadAssignTeamData() {
+    const wk = adminWeekStr(), sv = currentAssignServer;
+    if (!sv) { assignTeamData = null; return; }
+    try {
+        const snap = await db.ref(`oman_team_assignments/${wk}/${sv}`).once('value');
+        if (wk !== adminWeekStr() || sv !== currentAssignServer) return;      // 그 사이 주차·서버가 바뀌었으면 무시
+        assignTeamData = snap.val() || {};
+    } catch (err) { console.error('담당 팀 불러오기 실패:', err); return; }
+    assignTeamEditKey = null;
+    if (document.getElementById('assign-calendar-body')) renderAssignCalendar();
+}
+
+// 한 스케줄(또는 분할 칸의 왼쪽/오른쪽)이 가리키는 담당 팀 칸 목록 — [{group, slot, label}]
+function scheduleTeamSlots(s, side) {
+    if (!s || s.adhoc) return [];
+    const whole = s.name || '';
+    const ESCA = ['웨링', '듀페', '욤니', '살라', '그라'], SAT = ['하피퀸', '코카킹', '오거킹', '드레킹', '그미노', '타이탄'];
+    const SUN = ['암살', '마령', '마수', '명법', '기란성혈레열쇠', '아덴성혈레열쇠', '켄성혈레열쇠'];
+    const dayK = ['일', '월', '화', '수', '목', '금', '토'][s.dayOfWeek];
+    const one = (txt) => {
+        const out = [];
+        const e = ESCA.find(n => txt.includes(n)); if (e) return [{ group: '에스카로스', slot: e, label: '' }];
+        const t = SAT.find(n => txt.includes(n)); if (t) return [{ group: '토요일', slot: t, label: '' }];
+        if (txt.includes('개미')) return [{ group: '개미산란장', slot: '담당', label: '' }];
+        SUN.filter(n => txt.includes(n)).forEach(n => out.push({ group: '일요일텍스트', slot: n, label: n }));
+        if (out.length) return out;
+        const num = txt.replace(/[^0-9]/g, '');
+        if (num && whole.includes('오만') && ['월', '화', '수', '목', '금'].includes(dayK)) return [{ group: dayK, slot: '오만' + num + '층', label: num + '층' }];
+        if (num && whole.includes('신념') && ['월', '화', '수', '목', '금'].includes(dayK)) return [{ group: dayK, slot: '신념' + num + '층', label: num + '층' }];
+        return [];
+    };
+    if (!whole.includes('/')) {
+        if (s.time === '22:00' && ['월', '화', '수', '목', '금'].includes(dayK) && !one(whole).length) return [{ group: dayK, slot: '테베류', label: '' }];
+        return one(whole);
+    }
+    const parts = whole.split('/').map(p => p.trim());
+    const pick = side === 'L' ? [parts[0]] : side === 'R' ? parts.slice(1) : parts;
+    // 분할 칸 오른쪽이 "6층"처럼 이름 없이 숫자만이면 왼쪽 이름의 종류(오만/신념)를 이어받음 — one()이 whole로 판단
+    return pick.reduce((acc, p) => acc.concat(one(p)), []);
+}
+
+function assignTeamChipsHtml(s, side) {
+    if (!assignTeamData || !Object.keys(assignTeamData).length) return '';
+    const slots = scheduleTeamSlots(s, side);
+    if (!slots.length) return '';
+    const chips = slots.map(sl => {
+        const v = (assignTeamData[sl.group] || {})[sl.slot] || '';
+        const guess = typeof v === 'string' && v.startsWith('?');
+        const isEdit = assignTeamEditKey && assignTeamEditKey.group === sl.group && assignTeamEditKey.slot === sl.slot;
+        const txt = v ? (guess ? '🤔' + v.slice(1) : v) : '팀 ?';
+        const bad = !v || guess;
+        const lab = sl.label && slots.length > 1 ? sl.label + ' ' : '';
+        return `<span onclick="event.stopPropagation(); assignTeamEdit('${sl.group}','${sl.slot}','${sl.label || sl.slot}')" title="눌러서 담당 팀 수정"
+            style="display:inline-block; margin:2px 1px 0; padding:1px 7px; border-radius:9px; font-size:0.72rem; font-weight:bold; cursor:pointer;
+                   background:${isEdit ? '#2c3e50' : (bad ? '#fff3cd' : 'rgba(255,255,255,0.92)')}; color:${isEdit ? 'white' : (bad ? '#b9770e' : '#2c3e50')};
+                   border:1px ${bad ? 'dashed #e67e22' : 'solid #cfd8dc'};">${lab}${_ocrEsc(txt)}</span>`;
+    }).join('');
+    return `<div style="margin-top:2px;">${chips}</div>`;
+}
+
+// 달력의 어떤 스케줄과도 연결되지 않았지만 인식 결과가 있는 칸 (예: 스케줄에 없는 이름) — 여기서도 고칠 수 있게 따로 모아 보여줌
+function assignOtherTeamSlotsHtml(schedules) {
+    if (!assignTeamData || !Object.keys(assignTeamData).length) return '';
+    const covered = new Set();
+    schedules.forEach(s => ['L', 'R', null].forEach(side => scheduleTeamSlots(s, side).forEach(x => covered.add(x.group + '|' + x.slot))));
+    const extra = [];
+    Object.entries(assignTeamData).forEach(([group, slots]) => {
+        if (!slots || typeof slots !== 'object') return;
+        Object.entries(slots).forEach(([slot, team]) => { if (team && !covered.has(group + '|' + slot)) extra.push({ group, slot, team }); });
+    });
+    if (!extra.length) return '';
+    const chips = extra.map(x => {
+        const guess = String(x.team).startsWith('?');
+        return `<span onclick="assignTeamEdit('${x.group}','${x.slot}','${x.slot}')" style="display:inline-block; margin:3px; padding:3px 10px; border-radius:12px; font-size:0.78rem; cursor:pointer; background:${guess ? '#fff3cd' : '#f1f3f4'}; border:1px ${guess ? 'dashed #e67e22' : 'solid #dee2e6'};">${_ocrEsc(x.group === '일요일텍스트' ? '일요일' : x.group)} ${_ocrEsc(x.slot)} : ${_ocrEsc(guess ? '🤔' + String(x.team).slice(1) : x.team)}</span>`;
+    }).join('');
+    return `<div style="margin-top:10px; padding:8px 10px; background:#f8f9fa; border-radius:8px;"><div style="font-size:0.78rem; color:#7f8c8d; margin-bottom:2px;">달력에 없는 스케줄의 담당 팀 (눌러서 수정)</div>${chips}</div>`;
+}
+
+function assignTeamEdit(group, slot, label) {
+    assignTeamEditKey = (assignTeamEditKey && assignTeamEditKey.group === group && assignTeamEditKey.slot === slot) ? null : { group, slot, label };
+    renderAssignCalendar();
+}
+
+function assignTeamEditorHtml() {
+    const k = assignTeamEditKey;
+    if (!k || !assignTeamData) return '';
+    const cur = (assignTeamData[k.group] || {})[k.slot] || '';
+    const chip = (v, txt, sel) => `<button type="button" onclick="assignTeamSet(${JSON.stringify(v).replace(/"/g, '&quot;')})"
+        style="padding:6px 14px; border-radius:16px; border:1.5px solid ${sel ? '#2980b9' : '#bdc3c7'}; background:${sel ? '#2980b9' : 'white'}; color:${sel ? 'white' : '#2c3e50'}; font-weight:${sel ? 'bold' : 'normal'}; font-size:0.85rem; cursor:pointer;">${_ocrEsc(txt)}</button>`;
+    const names = TEAM_NAME_CANDIDATES.slice();
+    if (cur && !cur.startsWith('?') && !names.includes(cur)) names.push(cur);
+    return `<div style="position:sticky; top:0; z-index:5; margin-bottom:10px; padding:10px 12px; background:#fffbea; border:1.5px solid #f1c40f; border-radius:8px;">
+        <div style="font-size:0.85rem; font-weight:bold; color:#2c3e50; margin-bottom:6px;">✏️ ${_ocrEsc(k.group === '일요일텍스트' ? '일요일' : k.group)} · ${_ocrEsc(k.slot)} 담당 팀 <span style="font-weight:normal; color:#7f8c8d;">(지금: ${cur ? _ocrEsc(cur.startsWith('?') ? '🤔' + cur.slice(1) + ' 미확인' : cur) : '미배정'})</span></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${names.map(n => chip(n, n, cur === n)).join('')}${chip('', '미배정', !cur)}
+            <button type="button" onclick="assignTeamSet('__custom')" style="padding:6px 12px; border-radius:16px; border:1.5px dashed #bdc3c7; background:white; font-size:0.85rem; cursor:pointer;">✏️ 직접 입력</button>
+            <button type="button" onclick="assignTeamEdit('${k.group}','${k.slot}','')" style="padding:6px 12px; border:none; background:none; color:#95a5a6; font-size:0.82rem; cursor:pointer;">닫기</button>
+        </div></div>`;
+}
+
+async function assignTeamSet(value) {
+    const k = assignTeamEditKey; if (!k) return;
+    let val = value;
+    if (val === '__custom') {
+        const t = prompt(`${k.slot} 담당 팀 이름을 입력하세요`, '');
+        if (t === null) return;
+        val = t.trim();
+    }
+    val = (val || '').trim();
+    const server = currentAssignServer, wk = adminWeekStr();
+    try {
+        await db.ref(`oman_team_assignments/${wk}/${server}/${k.group}/${k.slot}`).set(val || null);
+    } catch (err) { alert('저장 실패: ' + err.message); return; }
+    if (wk === adminWeekStr() && server === currentAssignServer) {
+        assignTeamData = assignTeamData || {};
+        assignTeamData[k.group] = assignTeamData[k.group] || {};
+        assignTeamData[k.group][k.slot] = val || null;
+    }
+    if (adminWeekIsCurrent() && typeof omanTeamAssignmentCache !== 'undefined' && omanTeamAssignmentCache[server]) {    // 길드원 화면에도 바로 반영
+        omanTeamAssignmentCache[server][k.group] = omanTeamAssignmentCache[server][k.group] || {};
+        omanTeamAssignmentCache[server][k.group][k.slot] = val || null;
+        if (typeof renderTodaySchedules === 'function') renderTodaySchedules();
+    }
+    assignTeamEditKey = null;
+    renderAssignCalendar();
+    const det = document.getElementById('team-edit-details');
+    if (det && det.open) loadTeamEditTable();                                  // ④ 표도 같은 값으로
+}
+
 function renderAssignCalendar() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     const color = SERVER_COLORS[currentAssignServer] || '#3498db';
     const dow = [0,1,2,3,4,5,6]; // 일~토
     const dayLabels = ['일','월','화','수','목','금','토'];
@@ -5985,6 +6597,7 @@ function renderAssignCalendar() {
                 const txt2    = isSel2 ? 'white' : '#555';
                 const brd1    = isSel1 ? `2px solid ${color}` : '1px solid #dee2e6';
                 const brd2    = isSel2 ? `2px solid ${color}` : '1px solid #dee2e6';
+                const teamL = assignTeamChipsHtml(s, 'L'), teamR = assignTeamChipsHtml(s, 'R');
                 html += `<td style="border:1px solid #f0f0f0; padding:4px;">
                     <div style="font-size:0.72rem; color:#aaa; text-align:center; margin-bottom:2px;">${s.time}</div>
                     <div style="display:flex; gap:3px;">
@@ -5992,13 +6605,13 @@ function renderAssignCalendar() {
                             id="assign-cell-${subId1}"
                             style="flex:1; padding:6px 2px; border-radius:5px; cursor:pointer; text-align:center;
                                    background:${bg1}; color:${txt1}; border:${brd1}; transition:all 0.15s; user-select:none;">
-                            <div style="font-weight:bold; font-size:0.88rem;">${floor1}</div>
+                            <div style="font-weight:bold; font-size:0.88rem;">${floor1}</div>${teamL}
                         </div>
                         <div onclick="toggleAssignSub('${s.id}','R')"
                             id="assign-cell-${subId2}"
                             style="flex:1; padding:6px 2px; border-radius:5px; cursor:pointer; text-align:center;
                                    background:${bg2}; color:${txt2}; border:${brd2}; transition:all 0.15s; user-select:none;">
-                            <div style="font-weight:bold; font-size:0.88rem;">${floor2}</div>
+                            <div style="font-weight:bold; font-size:0.88rem;">${floor2}</div>${teamR}
                         </div>
                     </div>
                 </td>`;
@@ -6010,7 +6623,7 @@ function renderAssignCalendar() {
                         style="padding:7px 5px; border-radius:6px; cursor:pointer; text-align:center;
                                background:${bg}; color:${txtColor}; border:${border}; transition:all 0.15s;
                                user-select:none;">
-                        <div style="font-weight:bold; font-size:0.82rem;">${s.name}</div>
+                        <div style="font-weight:bold; font-size:0.82rem;">${s.name}</div>${assignTeamChipsHtml(s, null)}
                         <div style="font-size:0.75rem; opacity:0.85;">${s.time}</div>
                     </div>
                 </td>`;
@@ -6019,6 +6632,7 @@ function renderAssignCalendar() {
         html += '</tr>';
     }
     html += '</tbody></table>';
+    html = assignTeamEditorHtml() + html + assignOtherTeamSlotsHtml(schedules);
 
     document.getElementById('assign-calendar-body').innerHTML = html;
     updateAssignCount();
@@ -6061,6 +6675,7 @@ function toggleAssignSub(scheduleId, side) {
 
 // 전체 선택/해제
 function selectAllAssign(selectAll) {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (selectAll) {
         schedules.forEach(s => {
             const slash = s.name.includes('/');
@@ -6091,6 +6706,7 @@ function updateAssignCount() {
 
 // Firebase에 저장
 async function applyServerAssignment() {
+    const schedules = regSchedules();                     // 임시 출석 체크(adhoc)는 정규 스케줄 목록·배정 화면에 섞이지 않게 뺌
     if (!currentAssignServer) return;
     if (!isAdmin) {
         const pw = prompt('관리자 비밀번호를 입력하세요:');
@@ -6165,6 +6781,15 @@ async function applyServerAssignment() {
 
 let currentAssignWeek = '';  // 현재 배정 중인 주차 시작일 (YYYY-MM-DD, 일요일)
 
+// ── 관리 화면이 지금 다루는 주차 (맨 위 주차 선택 하나로 이미지·팀 이름·담당 서버·담당 팀이 모두 같은 주차를 따라감)
+function adminWeekStr() { return currentAssignWeek || formatLocalDate(getWeekStartSun(new Date())); }
+function adminWeekIsCurrent() { return adminWeekStr() === formatLocalDate(getWeekStartSun(new Date())); }
+function adminWeekLabel() {
+    const a = new Date(adminWeekStr() + 'T00:00:00'), b = new Date(a); b.setDate(b.getDate() + 6);
+    const tag = adminWeekIsCurrent() ? '이번 주' : (a < getWeekStartSun(new Date()) ? '지난 주' : (a.getTime() === getWeekStartSun(new Date()).getTime() + 7 * 86400000 ? '다음 주' : '다른 주'));
+    return tag + ' (' + formatMD(a) + ' ~ ' + formatMD(b) + ')';
+}
+
 // 주차 시작일 계산 (일요일 기준)
 function getWeekStartSun(date) {
     const d = new Date(date);
@@ -6221,6 +6846,31 @@ function onAssignWeekChange() {
     currentAssignWeek = sel.value;
     // 서버가 선택되어 있으면 해당 주차 데이터 다시 불러오기
     if (currentAssignServer) selectAssignServer(currentAssignServer);
+    refreshWeekSetupUI(true);                                     // 이미지·팀 이름·담당 팀 표도 같은 주차로
+}
+
+// 주간 세팅 화면 동기화: 고른 주차·서버에 맞춰 이미지 카드, 팀 이름, 담당 팀 표, 상단 안내를 한꺼번에 갱신
+function refreshWeekSetupUI(reload) {
+    const sv = currentAssignServer;
+    ['jingir', 'pandora', 'support'].forEach(k => {
+        const card = document.getElementById('admin-sch-img-' + k);
+        if (card) card.style.display = (!sv || sv === k) ? '' : 'none';    // 서버를 골랐으면 그 서버 이미지 카드만
+    });
+    const st = document.getElementById('week-setup-status');
+    if (st) {
+        const names = { jingir: '진기르', pandora: '판도라', support: '지원' };
+        st.innerHTML = `📌 지금 작업 중: <strong>${adminWeekLabel()}</strong> · <strong>${sv ? names[sv] : '서버를 골라주세요'}</strong>`;
+    }
+    const sel = document.getElementById('team-edit-server-select');
+    if (sel && sv) sel.value = sv;
+    if (reload) {
+        renderAdminScheduleImagePreviews();
+        loadTeamRosterForCurrentWeek();
+        assignTeamData = null; assignTeamEditKey = null;        // 다른 주차·서버 값이 잠깐 보이지 않게 비우고 다시 읽음
+        loadAssignTeamData();                                   // ③ 배정 달력에 담당 팀 표시
+        const det = document.getElementById('team-edit-details');
+        if (det && det.open) loadTeamEditTable();
+    }
 }
 
 // 주차별 Firebase 경로
@@ -6236,10 +6886,14 @@ const TEAM_EDIT_ESCA_SLOTS = ['웨링', '듀페', '욤니', '살라', '그라'];
 const TEAM_EDIT_SAT_SLOTS = ['하피퀸', '코카킹', '오거킹', '드레킹', '그미노', '타이탄'];
 const TEAM_EDIT_SUNDAY_SLOTS = ['암살', '마령', '마수', '명법', '기란성혈레열쇠', '아덴성혈레열쇠', '켄성혈레열쇠'];
 
+function teamEditServer() {                                       // 위에서 고른 서버가 있으면 그걸, 없으면 기존 선택칸 값
+    return currentAssignServer || (document.getElementById('team-edit-server-select') || {}).value || 'jingir';
+}
 async function loadTeamEditTable() {
-    const server = document.getElementById('team-edit-server-select').value;
-    const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
+    const server = teamEditServer();
+    const weekStartStr = adminWeekStr();
     const tableEl = document.getElementById('team-edit-table');
+    if (!tableEl) return;                                           // ④ 표는 ③ 배정 달력으로 합쳐져 화면에서 없어짐 (안전장치)
     tableEl.innerHTML = '<p style="color:#95a5a6;">불러오는 중...</p>';
 
     let data = {};
@@ -6297,14 +6951,19 @@ function buildTeamEditRow(group, slot, current) {
 
 async function saveTeamEditSlot(group, slot, inputId) {
     const val = document.getElementById(inputId).value.trim();
-    const server = document.getElementById('team-edit-server-select').value;
-    const weekStartStr = formatLocalDate(getWeekStartSun(new Date()));
+    const server = teamEditServer();
+    const weekStartStr = adminWeekStr();
     const path = `oman_team_assignments/${weekStartStr}/${server}/${group}/${slot}`;
     try {
         await db.ref(path).set(val || null);
         alert(`저장됐어요: ${group} · ${slot} = ${val || '미배정'}`);
+        if (assignTeamData && server === currentAssignServer) {             // ③ 배정 달력의 팀 표시도 같이 갱신
+            assignTeamData[group] = assignTeamData[group] || {};
+            assignTeamData[group][slot] = val || null;
+            if (document.getElementById('assign-calendar-body')) renderAssignCalendar();
+        }
         // 이 슬롯의 실시간 캐시(있으면)도 갱신해서 화면에 바로 반영
-        if (typeof omanTeamAssignmentCache !== 'undefined' && omanTeamAssignmentCache[server]) {
+        if (adminWeekIsCurrent() && typeof omanTeamAssignmentCache !== 'undefined' && omanTeamAssignmentCache[server]) {
             omanTeamAssignmentCache[server][group] = omanTeamAssignmentCache[server][group] || {};
             omanTeamAssignmentCache[server][group][slot] = val || null;
             if (typeof renderTodaySchedules === 'function') renderTodaySchedules();

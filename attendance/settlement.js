@@ -86,7 +86,7 @@ function depsOk() {
     return typeof db !== 'undefined' && typeof users !== 'undefined' && typeof schedules !== 'undefined' && typeof isAdmin !== 'undefined';
 }
 const getUsers = () => (typeof users !== 'undefined' && Array.isArray(users)) ? users : [];
-const getSchedules = () => (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules : [];
+const getSchedules = () => (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.filter(x => !x.adhoc) : [];      // 관리자 임시 출석 체크(adhoc)는 정규 일정이 아님
 const userById = (id) => getUsers().find(u => Number(u.id) === Number(id));
 const myNameList = () => (typeof getMyNames === 'function') ? getMyNames() : [];
 
@@ -2490,7 +2490,8 @@ function filterExcluded(data, from, to) {                      // 기간(from~to
     const skip = excludedBossIds(), out = {};
     Object.keys(data || {}).forEach(k => {
         const d = k.split('_')[0], rec = data[k];
-        if (d >= from && d <= to) {
+        if (rec && rec.adhocNoStats) return;                                  // 관리자 임시 출석 체크 중 [통계에 포함하지 않음]으로 연 것
+        if (d >= from && d <= to && !(rec && rec.adhocCount)) {            // (통계에 포함한 임시 출석 체크는 이름으로 제외하지 않음)
             const bn = rec && rec.bossName;
             if (bn ? bossNameExcluded(bn) : skip.has(k.split('_').slice(1).join('_'))) return;
         }
@@ -2528,7 +2529,7 @@ function adjustNameCards() {                                   // [내 이름] �
     if (!slots.length || list.children.length !== slots.length) return;
     const dim = 'flex:1; padding:6px 4px; border-radius:7px; border:1px solid #d0d0d0; background:#f0f0f0; color:#aaaaaa; font-weight:normal; font-size:0.78rem; cursor:pointer;';
     slots.forEach((slot, i) => {
-        const info = nameServerInfo(slot.name), card = list.children[i], btn = area.children[i];
+        const info = nameServerInfo(slot.name), card = list.children[i], btn = (list.children[i] && list.children[i].querySelector('[data-attend-btn]')) || area.children[i];          // 출석 버튼은 이름 카드 안에 있음 (예전 구조면 별도 영역)
         if (!info || !card) return;
         const sbtns = Array.from(card.querySelectorAll('button[id^="quick-slot-"]')), keyOf = (b) => b.id.split('-').pop();
         if (info.team) {
@@ -2537,12 +2538,18 @@ function adjustNameCards() {                                   // [내 이름] �
                 else b.style.display = 'none';
             });
             if (slot.server !== 'support') { try { slot.server = 'support'; setMyNames(slots); } catch (e) { /* 무시 */ } }
+            const tb = card.querySelector('[data-srv-badge]');                                                   // 서버 표시: "지원 (고정)", 눌러도 변경칸은 열리지 않음
+            if (tb) { tb.textContent = '지원 (고정)'; tb.disabled = true; tb.style.background = '#27ae60'; tb.style.cursor = 'default'; tb.title = '지원조는 서버가 지원으로 고정됩니다'; }
+            const tbx = card.querySelector('[data-srv-box]'); if (tbx) tbx.style.display = 'none';
             if (!card.querySelector('[data-team-hint]')) { const h = document.createElement('div'); h.setAttribute('data-team-hint', '1'); h.style.cssText = 'font-size:0.74rem; color:#1e8449;'; h.textContent = '지원조는 서버가 지원으로 고정돼요. 출석하기를 눌러야 출석돼요.'; card.appendChild(h); }
             return;
         }
         if (!info.valid) {
             sbtns.forEach(b => { b.classList.remove('quick-server-active'); b.style.cssText = dim; });
             if (btn && btn.hasAttribute('data-quick-name')) { btn.disabled = true; btn.textContent = '⚠️ 서버를 먼저 선택하세요'; btn.style.background = '#e67e22'; btn.style.cursor = 'not-allowed'; }
+            const ib = card.querySelector('[data-srv-badge]'), ibx = card.querySelector('[data-srv-box]');         // 서버를 골라야 하면 변경칸을 펼쳐서 바로 고를 수 있게
+            if (ib) { ib.textContent = '서버 선택'; ib.style.background = '#e67e22'; }
+            if (ibx) ibx.style.display = 'flex';
             if (!card.querySelector('[data-srv-hint]')) { const h = document.createElement('div'); h.setAttribute('data-srv-hint', '1'); h.style.cssText = 'font-size:0.76rem; color:#d35400; font-weight:bold;'; h.textContent = '진기르 / 판도라 중에서 서버를 선택해야 출석할 수 있어요.'; card.appendChild(h); }
         }
         sbtns.forEach(b => { if (keyOf(b) === 'support') b.style.display = 'none'; });                    // 지원조가 아니면 "지원"은 고를 수 없음 (스타일을 되돌린 뒤에 숨겨야 유지됨)
@@ -2633,6 +2640,7 @@ function buildRecs(data, from, to, docs, grpOf) {              // 기간 안의 
     Object.keys(data || {}).forEach(key => {
         const date = key.split('_')[0], bossId = key.split('_').slice(1).join('_'), rec = data[key] || {}, att = rec.attendees || {};
         if (date < from || date > to || !Object.keys(att).length) return;                       // 기간 안에 출석 기록이 있는 보스만
+        if (rec.adhocNoStats) return;                                                              // 통계에 포함하지 않은 임시 출석 체크
         const scX = (typeof schedules !== 'undefined' && Array.isArray(schedules)) ? schedules.find(x => x.id === bossId) : null, attendAfter = scX && Number(scX.attendAfter) >= 0 ? Math.floor(Number(scX.attendAfter)) : 0;       // 이 보스의 출석 마감(시작 몇 분 뒤까지)
         const tm = timeOf(bossId, rec), unknownTime = tm === '99:99', startMs = new Date(date + 'T00:00:00').setHours(unknownTime ? 12 : Number(tm.slice(0, 2)), unknownTime ? 0 : Number(tm.slice(3, 5)), 0, 0);
         if (unknownTime) { if (date > todayStr) return; }                                       // 시각을 모르는 기록은 미래 날짜만 제외
@@ -2775,14 +2783,105 @@ function statsWeekRange(off) {
 }
 function updateStatsWeekUi() {
     const sel = $('stats-week-select');
-    if (sel && sel.value !== String(state.statsOff)) sel.value = String(state.statsOff);
+    if (!isAdmin && (state.statsPeriod || state.statsCustomOpen)) { state.statsPeriod = null; state.statsCustomOpen = false; }      // 관리자가 아니면 기간 보기는 없음
+    if (sel) {
+        const has = sel.querySelector('option[value="custom"]');
+        if (isAdmin && !has) { const o = document.createElement('option'); o.value = 'custom'; o.textContent = '✏️ 기간 직접 설정 (관리자)'; sel.appendChild(o); }
+        else if (!isAdmin && has) has.remove();
+        const want = (state.statsPeriod || state.statsCustomOpen) ? 'custom' : String(state.statsOff);
+        if (sel.value !== want) sel.value = want;
+    }
+    const pb = $('stats-period-box');
+    if (pb) pb.style.display = (isAdmin && (state.statsPeriod || state.statsCustomOpen)) ? 'flex' : 'none';
     const sp = document.querySelector('#tab-stats h2 span');
-    if (sp) sp.textContent = '(' + (state.statsOff === 0 ? '이번 주 ' : state.statsOff === 1 ? '지난 주 ' : state.statsOff + '주 전 ') + statsWeekRange(state.statsOff) + ')';
+    if (sp) sp.textContent = state.statsPeriod ? '(' + state.statsPeriod.label + ')' : '(' + (state.statsOff === 0 ? '이번 주 ' : state.statsOff === 1 ? '지난 주 ' : state.statsOff + '주 전 ') + statsWeekRange(state.statsOff) + ')';
 }
-function statsSetWeek(v) {                                       // 주 선택: 다시 계산해서 화면을 바꿈
+function statsSetWeek(v) {                                       // 주 선택: 다시 계산해서 화면을 바꿈 ("기간 직접 설정"은 관리자만)
+    if (v === 'custom') {
+        if (!isAdmin) { updateStatsWeekUi(); return; }
+        state.statsCustomOpen = true;
+        const f = $('stats-period-from'), t = $('stats-period-to');
+        if (f && !f.value) { const ws = getWeekStart(), a = new Date(ws); a.setDate(ws.getDate() - 21); const z = new Date(ws); z.setDate(ws.getDate() + 6); f.value = ymd(a); if (t) t.value = ymd(z); }          // 처음 열면 이번 주를 포함한 4주를 채워 둠
+        updateStatsWeekUi();
+        return;
+    }
+    const had = !!state.statsPeriod;
+    state.statsPToken = (state.statsPToken || 0) + 1; state.statsPeriod = null; state.statsCustomOpen = false;
     state.statsOff = Math.max(0, Math.min(STATS_WEEKS - 1, Number(v) || 0));
     updateStatsWeekUi();
     if (typeof loadStats === 'function') loadStats();
+}
+async function statsApplyPeriod() {                              // [적용]: 시작일이 속한 주부터 종료일이 속한 주(수~화)까지의 평균 출석률 (관리자 전용)
+    if (!isAdmin) return;
+    const msg = $('stats-period-msg'), say = (t, bad) => { if (msg) { msg.textContent = t || ''; msg.style.color = bad ? '#c0392b' : '#7f8c8d'; } };
+    const a = $('stats-period-from') ? $('stats-period-from').value : '', b = $('stats-period-to') ? $('stats-period-to').value : '';
+    if (!a || !b) { say('시작일과 종료일을 모두 입력해 주세요.', true); return; }
+    if (a > b) { say('시작일이 종료일보다 늦습니다.', true); return; }
+    const key = 'custom|' + a + '|' + b, weeks = periodWeeks(key);
+    if (!weeks.length) { say('기간이 올바르지 않습니다.', true); return; }
+    if (weeks.length > 53) { say('기간이 너무 깁니다. (최대 53주, 약 1년)', true); return; }
+    const token = state.statsPToken = (state.statsPToken || 0) + 1;
+    say('불러오는 중…');
+    try {
+        const keys = [], docs = {}, to = weeks[weeks.length - 1].end;
+        for (let d = new Date(weeks[0].s); ymd(d) <= to; d.setDate(d.getDate() + 1)) { const k = sunKeyOf(ymd(d)); if (!keys.includes(k)) keys.push(k); }
+        await Promise.all(keys.map(async k => { docs[k] = (await db.ref('boss_schedule_assignments/' + k).once('value')).val() || {}; }));        // 그 기간이 걸치는 일~토 주의 서버 배정 (분배 정산과 같은 방식)
+        if (token !== state.statsPToken || !isAdmin) return;
+        const label = '직접 설정 수 ' + md(weeks[0].s) + ' ~ 화 ' + md(weeks[weeks.length - 1].e) + ' · ' + weeks.length + '주';
+        state.statsPeriod = { key: key, from: weeks[0].start, to: to, weeks: weeks.map(w => ({ start: w.start, end: w.end })), docs: docs, label: label, unfinished: !periodDone(key) };
+        state.statsOff = 0; state.statsCustomOpen = true;
+        updateStatsWeekUi();
+        say(label.replace('직접 설정 ', '') + (state.statsPeriod.unfinished ? ' (끝나지 않은 주가 있어요)' : '') + ' — 주별 출석률을 더해 주 수로 나눈 평균', false);
+        if (typeof loadStats === 'function') loadStats();
+    } catch (e) {
+        if (token === state.statsPToken) say('❌ 불러오지 못했습니다: ' + (e && e.message ? e.message : '알 수 없는 오류'), true);
+    }
+}
+function applyPeriodStats(res, data, us, ts, sp) {                // 관리자가 고른 기간: 주마다 구한 출석률(%)의 평균 (분배 정산과 같은 계산)
+    const raw = filterExcluded(data, sp.from, sp.to);
+    const recs = buildRecs(raw, sp.from, sp.to, sp.docs, (date) => ymd(getWeekStart(new Date(date + 'T00:00:00'))));
+    const grp = {}, perWeek = {}, detail = {};
+    recs.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
+    Object.keys(grp).forEach(g => { perWeek[g] = personRatesCore(grp[g], us, ts); });
+    (us || []).forEach(u => {
+        const uid = String(u.id), st = res.userStats[uid];
+        if (!st) return;
+        const wk = {};
+        let present = 0, total = 0, sum = 0, n = 0;
+        Object.keys(perWeek).sort().forEach(g => { const x = perWeek[g][uid]; if (!x || !x.total) return; const rt = x.present / x.total * 100; wk[g] = { present: x.present, total: x.total, rate: rt }; present += x.present; total += x.total; sum += rt; n++; });
+        st.present = present; st.absent = total - present; st.total = total; st.serverTotal = total;
+        st.rate = (n ? sum / n : 0).toFixed(1);
+        detail[st.userName] = { weeks: wk, weeksUsed: n, rate: n ? sum / n : 0 };
+    });
+    const m = {};
+    ['jingir', 'pandora', 'support'].forEach(sv => { m[sv] = recs.filter(x => x.assigned.length === 0 || x.assigned.includes(sv)).length; });
+    res.totalSchedules = recs.length; res.serverTotalMap = m;
+    res.periodMeta = { label: sp.label, weekMeta: sp.weeks, unfinished: sp.unfinished };
+    res.periodDetail = detail;
+}
+function renderPeriodDetail(stats) {                              // 표 아래에 접어 둔 "사람별 주차 내역" (분배 정산 창과 같은 모양) + 제목 표시
+    const tb = $('stats-tbody'), card = tb ? tb.closest('.card') : null, m = stats && stats.periodMeta;
+    const spans = document.querySelectorAll('#tab-stats h2 span'), sp2 = spans[1];
+    let box = $('stats-period-detail');
+    if (sp2 && sp2.dataset.orig === undefined) sp2.dataset.orig = sp2.textContent;
+    if (!m || !isAdmin) {
+        if (box) box.remove();
+        if (sp2 && sp2.dataset.orig !== undefined) sp2.textContent = sp2.dataset.orig;
+        return;
+    }
+    if (spans[0]) spans[0].textContent = '(' + m.label + ')';
+    if (sp2) sp2.textContent = '(선택한 기간 평균 출석률, 총 출석 횟수 기준)';
+    if (!card) return;
+    const r1 = (x) => Math.round(Number(x) * 10) / 10;
+    const names = Array.from(tb.querySelectorAll('tr')).map(tr => tr.children[1] ? tr.children[1].textContent.trim() : '').filter(Boolean);
+    const lines = names.map(nm => {
+        const d = (stats.periodDetail || {})[nm];
+        if (!d) return '';
+        const parts = m.weekMeta.map(w => { const c = d.weeks[w.start]; return c && c.total ? md(new Date(w.start + 'T00:00:00')) + '주 ' + r1(c.rate) + '% (' + c.present + '/' + c.total + ')' : ''; }).filter(Boolean).join(' · ');
+        return '<div><b style="color:#2c3e50;">' + esc(nm) + '</b> ' + (d.weeksUsed ? r1(d.rate) + '% <span style="color:#95a5a6;">(' + d.weeksUsed + '주 평균)</span> <span style="color:#95a5a6;">— ' + parts + '</span>' : '<span style="color:#95a5a6;">기간 안에 대상 보스 기록이 없어요</span>') + '</div>';
+    }).join('');
+    if (!box) { box = document.createElement('div'); box.id = 'stats-period-detail'; card.appendChild(box); }
+    box.innerHTML = '<details style="margin-top:10px; font-size:0.82rem; color:#7f8c8d;"><summary style="cursor:pointer; font-weight:bold;">📊 사람별 주차 내역 보기 (왜 이 출석률인지)</summary><div style="margin-top:6px; max-height:320px; overflow-y:auto; line-height:1.75;">' + (lines || '표시할 길드원이 없어요') + '</div></details>';
 }
 function initStatsWeek() {
     const tab = $('tab-stats'), card = tab ? tab.querySelector('.card') : null;
@@ -2792,12 +2891,16 @@ function initStatsWeek() {
     let opts = '';
     for (let i = 0; i < STATS_WEEKS; i++) opts += '<option value="' + i + '">' + (i === 0 ? '이번 주' : i === 1 ? '지난 주' : i + '주 전') + ' (' + statsWeekRange(i) + ')</option>';
     box.innerHTML = '<span style="font-size:0.84rem; font-weight:bold; color:#555;">📅 주 선택</span><select id="stats-week-select" onchange="Settle.statsSetWeek(this.value)" style="width:auto; margin:0; padding:6px 8px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.84rem;">' + opts + '</select><span style="font-size:0.74rem; color:#95a5a6;">지난 3주까지 볼 수 있어요</span>';
+    const pbox = document.createElement('div');                    // 관리자 전용: 기간 직접 설정
+    pbox.id = 'stats-period-box';
+    pbox.style.cssText = 'display:none; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 0 2px; font-size:0.82rem; color:#555;';
+    pbox.innerHTML = '<span>시작일</span><input type="date" id="stats-period-from" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.82rem;"><span>종료일</span><input type="date" id="stats-period-to" style="width:auto; margin:0; padding:5px 7px; border:1.5px solid #5d6d7e; border-radius:6px; font-size:0.82rem;"><button type="button" onclick="Settle.statsApplyPeriod()" style="padding:6px 12px; border:none; border-radius:6px; background:#5d6d7e; color:white; font-weight:bold; cursor:pointer; font-size:0.82rem;">적용</button><span id="stats-period-msg" style="font-size:0.76rem; color:#7f8c8d;">시작일이 속한 주부터 종료일이 속한 주까지(수~화) 모두 포함해요 · 최대 53주</span>';
     const head = card.firstElementChild;                           // 제목 줄 바로 아래
-    if (head && head.nextSibling) card.insertBefore(box, head.nextSibling); else card.appendChild(box);
+    if (head && head.nextSibling) { card.insertBefore(box, head.nextSibling); card.insertBefore(pbox, box.nextSibling); } else { card.appendChild(box); card.appendChild(pbox); }
     let was = tab.classList.contains('active');
     new MutationObserver(() => {                                   // 통계 탭을 새로 열 때마다 이번 주부터 보여 줌
         const now = tab.classList.contains('active');
-        if (now && !was) { const had = state.statsOff > 0; state.statsOff = 0; updateStatsWeekUi(); if (had && typeof loadStats === 'function') loadStats(); }          // 지난 주를 보다가 나갔다 오면 이번 주로 되돌리고 표도 다시 계산 (표시와 숫자가 어긋나지 않게)
+        if (now && !was) { const had = state.statsOff > 0 || !!state.statsPeriod; state.statsOff = 0; state.statsPeriod = null; state.statsCustomOpen = false; state.statsPToken = (state.statsPToken || 0) + 1; updateStatsWeekUi(); if (had && typeof loadStats === 'function') loadStats(); }          // 지난 주를 보다가 나갔다 오면 이번 주로 되돌리고 표도 다시 계산 (표시와 숫자가 어긋나지 않게)
         was = now;
     }).observe(tab, { attributes: true, attributeFilter: ['class'] });
     updateStatsWeekUi();
@@ -2821,6 +2924,10 @@ function installTeamRules() {                                  // app.js 의 함
         let res;
         try { res = orig.call(this, d); } finally { if (swapped) users = saved; }
         try { applyPersonRates(res, d, saved || getUsers(), ts); } catch (e) { /* 계산이 실패하면 앱의 원래 값을 그대로 씀 */ }
+        const spx = state.statsPeriod;
+        if (spx && isAdmin && !state.statsForceCur && tabS && tabS.classList.contains('active') && res) {           // 관리자가 기간을 골랐을 때만: 그 기간의 주별 출석률 평균으로 덮어씀
+            try { applyPeriodStats(res, data, saved || getUsers(), ts, spx); } catch (e) { console.error('통계 기간 계산 실패', e); }
+        }
         if (off && res) {                                                                          // 지난 주: 위쪽 "총 출석 횟수"도 그 주 기록과 그 주의 서버 배정으로 다시 셈 (앱 원래 값은 이번 주 배정 기준)
             try {
                 const wsx = getWeekStart(), wex = new Date(wsx);
@@ -2833,6 +2940,8 @@ function installTeamRules() {                                  // app.js 의 함
         return res;
         } finally { if (off) window.getWeekStart = ogWs; }
     });
+    wrap('renderStats', (orig) => function (stats) { const r = orig.apply(this, arguments); try { renderPeriodDetail(stats); } catch (e) { /* 무시 */ } return r; });
+    wrap('applyMode', (orig) => function () { const r = orig.apply(this, arguments); try { updateStatsWeekUi(); } catch (e) { /* 무시 */ } return r; });
     wrap('updateMyNameDisplay', (orig) => function () { const r = orig.apply(this, arguments); try { adjustNameCards(); } catch (e) { /* 무시 */ } try { addRelicButtons(); } catch (e) { /* 무시 */ } return r; });
     wrap('selectQuickServer', (orig) => function (name, serverKey, slotId) {
         const r = orig.apply(this, arguments);
@@ -3195,7 +3304,7 @@ function guideLoad(retry) {
     guide.loading = true; guide.loaded = false;
     m.style.display = 'block'; m.textContent = '불러오는 중…';
     f.style.display = 'none';
-    f.src = 'guide.html' + (retry ? '?r=' + Date.now() : '');
+    f.src = 'guide.html' + (retry ? '?r=' + Date.now() : '?v=' + encodeURIComponent(window.APP_VERSION || ''));
 }
 function guideLoaded() {
     const f = $('guide-frame'), m = $('guide-msg');
@@ -3657,8 +3766,9 @@ async function loadDistMonth(mk) {                             // 그 달의 출
             stats[uid] = { present: present, absent: total - present, total: total, weeks: wk, weeksUsed: n, rate: n ? sum / n : 0 };
         });
         const used = new Set(recs.map(x => sunKeyOf(x.date)));
-        const inUse = keys.some(k => used.has(k) && Object.keys(docs[k]).length > 0);                // 이 달에 서버 배정이 하나라도 있으면(쓰다 만 상태) 빠진 주를 알리고, 하나도 없으면(서버 배정 대신 이미지 인식 팀 배정을 쓰는 경우) 알리지 않음
-        const missing = !inUse ? [] : keys.filter(k => used.has(k) && Object.keys(docs[k]).length === 0).map(k => { const st = new Date(k + 'T00:00:00'), en = new Date(st); en.setDate(st.getDate() + 6); return md(st) + '~' + md(en); });
+        const regCnt = (k) => Object.keys(docs[k] || {}).filter(x => String(x).indexOf('adhoc_') !== 0).length;        // 관리자 임시 출석 체크의 서버 배정(adhoc_…)은 세지 않음
+        const inUse = keys.some(k => used.has(k) && regCnt(k) > 0);                // 이 달에 서버 배정이 하나라도 있으면(쓰다 만 상태) 빠진 주를 알리고, 하나도 없으면(서버 배정 대신 이미지 인식 팀 배정을 쓰는 경우) 알리지 않음
+        const missing = !inUse ? [] : keys.filter(k => used.has(k) && regCnt(k) === 0).map(k => { const st = new Date(k + 'T00:00:00'), en = new Date(st); en.setDate(st.getDate() + 6); return md(st) + '~' + md(en); });
         state.distMonth = { key: mk, custom: isCustomKey(mk), label: periodLabel(mk), from: from, to: to, weeks: weeks.length, weekMeta: weeks.map(w => ({ start: w.start, end: w.end })), stats: stats, missing: missing, done: periodDone(mk), records: recs.length, at: Date.now() };
     } catch (e) {
         if (token !== state.distToken) return;
@@ -4270,21 +4380,34 @@ function renderHistory() {
             </div>
             <div style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">분배: ${esc(calcModeText(r.mode, r.ratios, r.supportPct, r.rank))}${rc.filter(x => x.fixed).length ? ' · 직접 지정 ' + rc.filter(x => x.fixed).length + '명' : ''}${Number(r.unallocated) ? ' · <span style="color:#c0392b;">미배분 ' + fmt(r.unallocated) + '</span>' : ''}</div>
             <div id="settle-hist-prog-${rid}" style="font-size:0.78rem; color:#7f8c8d; margin-top:3px;">수령 확인 ${done}/${rc.length}</div>
-            <details style="margin-top:6px;">
-                <summary style="cursor:pointer; font-size:0.85rem; color:#2c3e50;">낙찰 아이템 / 대상자 보기</summary>
-                <div style="font-size:0.8rem; margin:6px 0; padding:6px 8px; background:#f8f9fa; border-radius:6px;">
-                    ${its.map(i => `<div style="display:flex; justify-content:space-between; gap:8px;"><span>${esc(i.itemName)}${i.bossVariant ? ' (' + esc(i.bossVariant) + ')' : ''} → ${esc(i.buyer)}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}
+            <details style="margin-top:8px;">
+                <summary style="cursor:pointer; font-size:0.88rem; font-weight:bold; color:#2c3e50; padding:7px 10px; background:#f1f4f6; border-radius:8px;">🔍 낙찰 아이템 · 대상자 ${rc.length}명 보기</summary>
+                <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin:10px 0 4px;">🏷️ 낙찰 아이템 (${its.length}개)</div>
+                <div style="font-size:0.82rem; padding:6px 10px; background:#f8f9fa; border-radius:8px;">
+                    ${its.map(i => `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0;"><span>${esc(i.itemName)}${i.bossVariant ? ' (' + esc(i.bossVariant) + ')' : ''} → ${esc(i.buyer)}</span><b>${fmt(i.bidPrice)}</b></div>`).join('')}
                 </div>
-                <div style="max-height:220px; overflow-y:auto; border:1px solid #eee; border-radius:6px;">
-                    ${rc.map(x => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid #f3f3f3; font-size:0.85rem;">
-                        <span>${esc(x.name)}${serverBadge(x.server)}${x.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem;">지원조</span>' : ''}${x.fixed ? ' <span style="padding:1px 6px; background:#fdebd0; color:#d35400; border-radius:4px; font-size:0.7rem;">직접 지정</span>' : ''}${x.rate !== undefined ? ' <span style="font-size:0.72rem; color:#7f8c8d;">' + (x.tier ? x.tier + '그룹 · ' : '') + (x.rank ? x.rank + '등 · ' : '') + '출석률 ' + (Math.round(Number(x.rate) * 10) / 10) + '%</span>' : ''}</span>
-                        <span style="display:flex; align-items:center; gap:8px;"><b style="color:#27ae60;">${fmt(x.amount)}</b>
-                        ${mg ? `<input type="checkbox" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인">`
-                             : (x.received ? '<span style="color:#27ae60; font-size:0.75rem;">수령</span>' : '')}</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 4px;">
+                    <span style="font-size:0.78rem; font-weight:bold; color:#5D6D7E;">👥 대상자 (${rc.length}명 · 금액 높은 순)</span>
+                    <span id="hflt-${rid}" style="display:flex; gap:4px;">
+                        <button onclick="Settle.histFilter('${rid}','all')" data-m="all" style="padding:3px 10px; border-radius:12px; font-size:0.76rem; font-weight:bold; cursor:pointer; background:#2c3e50; color:white; border:1px solid #2c3e50;">전체</button>
+                        <button onclick="Settle.histFilter('${rid}','todo')" data-m="todo" style="padding:3px 10px; border-radius:12px; font-size:0.76rem; font-weight:bold; cursor:pointer; background:white; color:#2c3e50; border:1px solid #bdc3c7;">미수령만</button>
+                    </span>
+                </div>
+                <div id="hlist-${rid}" style="max-height:340px; overflow-y:auto; border:1px solid #e5e8ea; border-radius:8px;">
+                    ${rc.slice().sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)).map((x, n) => `<div data-hrow="${rid}" data-recv="${x.received ? 1 : 0}" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #f0f2f3; font-size:0.88rem; background:${n % 2 ? '#fbfcfc' : 'white'};">
+                        <span style="min-width:0;">${esc(x.name)}${serverBadge(x.server)}${x.team ? ' <span style="padding:1px 6px; background:#d5f5e3; color:#1e8449; border-radius:4px; font-size:0.7rem;">지원조</span>' : ''}${x.fixed ? ' <span style="padding:1px 6px; background:#fdebd0; color:#d35400; border-radius:4px; font-size:0.7rem;">직접 지정</span>' : ''}</span>
+                        <span style="display:flex; align-items:center; gap:10px; flex-shrink:0;"><b style="color:#27ae60;">${fmt(x.amount)}</b>
+                        ${mg ? `<label style="display:flex; align-items:center; gap:4px; font-size:0.78rem; color:#5D6D7E; cursor:pointer;"><input type="checkbox" data-hk="${esc(sid(x._key))}" style="${cbStyle}" ${x.received ? 'checked' : ''} onchange="Settle.toggleReceived('${rid}', '${sid(x._key)}', this.checked)" title="수령 확인"><span>수령</span></label>`
+                             : (x.received ? '<span style="color:#27ae60; font-size:0.78rem; font-weight:bold;">수령 ✔</span>' : '<span style="color:#95a5a6; font-size:0.78rem;">미수령</span>')}</span>
                     </div>`).join('')}
                 </div>
+                ${isAdmin ? `<details style="margin-top:14px; padding-top:10px; border-top:1px dashed #e0b4af;">
+                    <summary style="cursor:pointer; font-size:0.76rem; color:#b0b7bd;">⚠️ 위험한 작업 (정산 되돌리기)</summary>
+                    <div style="margin-top:8px; padding:10px; background:#fdf2f0; border-radius:8px; font-size:0.78rem; color:#7f8c8d; line-height:1.5;">이 정산을 없애고 포함된 아이템을 다시 [정산 대기]로 되돌립니다. 이미 확인한 수령 기록도 함께 사라져요.
+                        <div style="margin-top:8px; text-align:right;"><button onclick="Settle.cancelSettlement('${rid}')" style="padding:5px 12px; border:1px solid #c0392b; border-radius:6px; background:white; color:#c0392b; font-size:0.76rem; cursor:pointer;">↩️ 이 정산 취소하기</button></div>
+                    </div>
+                </details>` : ''}
             </details>
-            ${isAdmin ? `<div style="margin-top:8px;">${actBtn('↩️ 정산 취소', `Settle.cancelSettlement('${rid}')`, '#c0392b')}</div>` : ''}
         </div>`;
     }).join('');
 }
@@ -4301,14 +4424,25 @@ async function toggleReceived(rid, key, checked) {
         const rc = recipientsOf(r);
         const el = $('settle-hist-prog-' + rid);
         if (el) el.textContent = '수령 확인 ' + rc.filter(x => x.received).length + '/' + rc.length;
+        const row = ((cb) => cb && cb.closest && cb.closest('[data-hrow]'))(Array.from(document.querySelectorAll('[data-hrow="' + rid + '"] input[data-hk]')).find(e => e.dataset.hk === key));
+        if (row) row.dataset.recv = checked ? '1' : '0';
+        histFilter(rid, (document.getElementById('hflt-' + rid) || {}).dataset ? document.getElementById('hflt-' + rid).dataset.mode || 'all' : 'all');
     } catch (e) { alert('❌ 저장 실패: ' + e.message); renderHistory(); }
+}
+
+function histFilter(rid, mode) {                                  // 정산 내역: [전체] / [미수령만]
+    const bar = document.getElementById('hflt-' + rid);
+    if (bar) { bar.dataset.mode = mode; bar.querySelectorAll('button').forEach(b => { const on = b.dataset.m === mode; b.style.background = on ? '#2c3e50' : 'white'; b.style.color = on ? 'white' : '#2c3e50'; b.style.borderColor = on ? '#2c3e50' : '#bdc3c7'; }); }
+    document.querySelectorAll('[data-hrow="' + rid + '"]').forEach(row => { row.style.display = (mode === 'todo' && row.dataset.recv === '1') ? 'none' : 'flex'; });
 }
 
 async function cancelSettlement(rid) {
     const r = state.settlements.find(x => sid(x.id) === rid);
     if (!r) return;
     if (!(await requireAdmin())) return;
-    if (!confirm(`이 정산(${fmt(r.totalAmount)} ${UNIT})을 취소할까요?\n포함된 아이템은 다시 '정산 대기' 상태가 됩니다.`)) return;
+    const dn = recipientsOf(r).filter(x => x.received).length;
+    if (!confirm(`⚠️ 정산을 취소합니다\n\n${new Date(r.createdAt).toLocaleDateString('ko-KR')} · ${fmt(r.totalAmount)} ${UNIT} · ${recipientsOf(r).length}명\n포함된 아이템은 다시 '정산 대기' 상태가 됩니다.${dn ? '\n\n❗ 이미 수령 확인한 ' + dn + '명의 기록도 함께 사라져요.' : ''}\n\n정말 취소할까요?`)) return;
+    if (dn && prompt('이미 수령 확인이 진행된 정산이에요.\n계속하려면 "취소"라고 입력하세요.') !== '취소') return;
     const updates = {};
     updates['boss_settlement/' + r.id] = null;
     Object.values(r.items || {}).forEach(i => { updates['boss_storage/' + i.id + '/settledId'] = null; });
@@ -4330,8 +4464,8 @@ const rb = {
     openAll: { weeks: {}, at: 0, busy: false, err: '' },                                // 운영진: 모든 주의 미지급 · 확인 대기          // 사용자 탭: 최근 3주 데이터
     weekRef: null, priceBound: false, imgCache: {}, open: new Set()
 };
-const RB_MAX_PER_KIND = 2;                                   // 복구 사진 2장 · 축복 사진 2장까지
-const RB_KIND = { recovery: '복구', blessing: '축복' };
+const RB_MAX_SHOTS = 10;                                     // 사진은 종류 구분 없이 합쳐서 최대 10장 (캐릭터가 여러 개여도 OK)
+const RB_KIND = { recovery: '복구', blessing: '축복', inquiry: '문의 답변(복구+축복)' };   // inquiry = 고객센터 문의 답변 캡처 한 장에 복구·축복 횟수가 같이 적힌 경우
 
 // 날짜 도우미 (app.js 에 의존하지 않도록 자체 구현)
 // 게임의 주간 호칭 랭킹은 매주 수요일 05시에 초기화됨 → 한 주 = 수요일 05:00 ~ 다음 수요일 05:00 (키는 시작하는 수요일 날짜)
@@ -4462,6 +4596,17 @@ function rbBuildAdmin() {
         </div>
         <div id="rb-price-line" style="font-size:0.82rem; color:#7f8c8d;"></div>
     </div>
+    <div class="card" id="rb-rank-card">
+        <h3 style="margin:0 0 4px; color:#2c3e50; font-size:1rem;">🏆 누가 얼마 받았나 · 순위 · 못 받은 사람</h3>
+        <p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정된 복구비 기준이에요. 위의 주차 선택과 상관없이 기간을 따로 고릅니다. (보기만 하는 화면이라 여기서 바꾸는 건 없어요)</p>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="rb-rank-tabs"></div>
+        <div id="rb-rank-body"></div>
+        <div id="rb-person" style="margin-top:14px; padding-top:12px; border-top:2px dashed #d5d8dc;">
+            <h4 style="margin:0 0 6px; color:#2c3e50; font-size:0.95rem;">👤 사람별 지급 이력</h4>
+            <select id="rb-person-sel" onchange="Settle.rbPersonPick(this.value)" style="width:100%; margin:0 0 8px; padding:9px 12px; border:2px solid #5D6D7E; border-radius:8px; font-size:0.9rem; font-weight:bold;"></select>
+            <div id="rb-person-body"></div>
+        </div>
+    </div>
     <div class="card">
         <h3 style="margin:0 0 4px; color:#2c3e50; font-size:1rem;">📌 지급을 기다리는 신청 (모든 주)</h3>
         <p style="font-size:0.78rem; color:#7f8c8d; margin:0 0 10px; line-height:1.5;">확정됐지만 아직 지급하지 않은 신청과 확인 대기 신청을 주차와 상관없이 모아서 보여줍니다. [이 주 열기]를 누르면 그 주의 신청 내역으로 이동해서 지급 처리할 수 있어요.</p>
@@ -4505,8 +4650,8 @@ function rbBuildUser() {
         <div style="margin-bottom:12px;"><label style="${lab}">신청자</label><select id="rb-user" onchange="Settle.rbSubmitState()" style="${inputStyle}"></select></div>
         <div id="rbu-state" style="display:none; margin:-4px 0 12px; padding:9px 12px; border-radius:8px; font-size:0.84rem; line-height:1.5;"></div>
         <div style="margin-bottom:10px;">
-            <label style="${lab}">호칭 화면 사진 <span style="font-weight:normal; color:#7f8c8d;">(복구 2장 · 축복 2장까지)</span></label>
-            <p style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.5;">"두려움없이"는 복구, "축복의기사"는 축복 화면입니다. 읽은 값이 틀리면 직접 고치세요. 다른 사람 사진이면 내 횟수로 바꿔 입력하세요.</p>
+            <label style="${lab}">호칭 화면 사진 <span style="font-weight:normal; color:#7f8c8d;">(최대 10장 · 복구만/축복만 올려도 됩니다)</span></label>
+            <p style="font-size:0.76rem; color:#7f8c8d; margin:0 0 8px; line-height:1.5;">"두려움없이"는 복구, "축복의기사"는 축복 화면입니다. 캐릭터가 여러 개면 캐릭터마다 올리세요(합산됩니다). 게임 화면을 못 찍어 고객센터에 문의한 경우, <b>문의 답변 캡처 한 장</b>(복구·축복이 같이 적힌 것)도 올릴 수 있어요. 읽은 값이 틀리면 직접 고치세요.</p>
             <label for="rb-files" style="display:inline-block; padding:9px 16px; border:2px solid #3498db; border-radius:8px; color:#3498db; font-weight:bold; cursor:pointer; font-size:0.9rem;">🖼️ 사진 선택</label>
             <input type="file" id="rb-files" accept="image/*" multiple style="display:none;" onchange="Settle.rbHandleFiles(this)">
             <div id="rb-shots" style="margin-top:10px;"></div>
@@ -4566,11 +4711,13 @@ function rbEnsurePrices() {
 
 function rbAdminInit() {
     if (!rb.inited) { rbBuildAdmin(); rbPopulateWeeks(); rb.inited = true; }
+    else rbPopulateWeeks();
     rbEnsurePrices();
     if (!rb.weekRef) rbLoadWeek();
     rbRenderPriceLine();
     rbRender();
     rbLoadOpenAll(false);                                   // 모든 주의 미지급 · 확인 대기 (1분 안에는 다시 읽지 않음)
+    rbRankLoad(false);
 }
 
 // 사용자 탭을 열 때: 화면 만들기 + 최근 3주 신청 구독
@@ -4630,6 +4777,7 @@ async function rbLoadOpenAll(force) {
     } catch (e) { o.err = (e && e.message) ? e.message : '알 수 없는 오류'; }
     o.busy = false;
     rbRenderOpenAll();
+    if (rb.rank && rb.rank.loaded) rbRankRender();
 }
 function rbRenderOpenAll() {
     const box = $('rb-open-all');
@@ -4666,6 +4814,7 @@ function rbOpenWeekFor(key) {                                  // 주차 선택�
     if (!Array.from(sel.options).some(o => o.value === key)) {
         const opt = document.createElement('option');
         opt.value = key; opt.textContent = rbWeekName(key);
+        opt.dataset.extra = '1';
         const after = Array.from(sel.options).find(o => o.value < key);                                  // 날짜 내림차순 자리
         sel.insertBefore(opt, after || null);
     }
@@ -4675,9 +4824,17 @@ function rbOpenWeekFor(key) {                                  // 주차 선택�
     if (list && list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// 이번 주(진행 중인 주)는 화·금 신청 기간(화요일 00:00~)이 되기 전에는 신청도 지급도 없으므로 관리 화면에서 숨김.
+//   (화요일에 미리 들어온 신청은 [지급을 기다리는 신청 (모든 주)]에는 보이고, 수요일부터 [지난 주]로 나옴)
+const rbCurWeekShown = () => false;                       // 수요일 0시에 주가 바뀌면 그 주가 [지난 주]로 나타남 (진행 중인 주는 항상 숨김)
+const rbAdminWeeks = (n) => rbRecentWeeks(n + 1).slice(rbCurWeekShown() ? 0 : 1, rbCurWeekShown() ? n : n + 1);
 function rbPopulateWeeks() {                              // 관리자: 최근 26주 (그보다 오래된 주는 [이 주 열기]로)
     const sel = $('rb-week');
-    if (sel) sel.innerHTML = rbRecentWeeks(26).map(k => `<option value="${k}">${esc(rbWeekName(k))}</option>`).join('');
+    if (!sel) return;
+    const prev = sel.value, keys = rbAdminWeeks(26);
+    Array.from(sel.options).forEach(o => { if (!keys.includes(o.value) && o.dataset.extra !== '1') o.remove(); });
+    keys.forEach(k => { if (!Array.from(sel.options).some(o => o.value === k)) { const o = document.createElement('option'); o.value = k; o.textContent = rbWeekName(k); const after = Array.from(sel.options).find(x => x.value < k); sel.insertBefore(o, after || null); } });
+    sel.value = prev && Array.from(sel.options).some(o => o.value === prev) ? prev : (keys[0] || '');
 }
 function rbPopulateUserWeeks() {                          // 사용자: 지금 신청받는 주 하나만 (신청 기간이 아니면 비어 있음)
     const sel = $('rbu-week');
@@ -4704,8 +4861,18 @@ function rbPopulateUsers() {
 // 종류: "두려움없이 / 사망 패널티 복구 횟수" → 복구, "축복의기사 / 신녀의 축복 사용 횟수" → 축복 (옵션 문구의 "축복 소모량"과 헷갈리지 않게 고유 문구만 사용)
 // 점수: "점수/도달률" 바로 뒤, 또는 "내순위 N위" 바로 뒤의 "숫자+점" ("점"은 %로 읽히기도 함, +15% 같은 옵션 수치는 제외)
 // 못 읽으면 틀린 값을 내지 않고 비워 둠 → 직접 입력
+// 고객센터 문의 답변 캡처: "사망 패널티 복구 : 33회 / 신녀의 축복 사용 : 25회" — 한 장에 두 횟수가 같이 있음
+function rbParseInquiry(flat) {
+    const num = (re) => { const m = re.exec(flat); return m ? Number(m[1]) : null; };
+    const rec = num(/사망패널티복구[:：;.,]?(\d{1,4})[회호]/);
+    const bless = num(/신녀의?축복사용[:：;.,]?(\d{1,4})[회호]/);
+    if (rec === null && bless === null) return null;
+    return { kind: 'inquiry', value: rec, value2: bless, conf: (rec !== null && bless !== null) ? 'high' : 'mid' };
+}
 function rbParseShot(raw) {
     const flat = String(raw || '').replace(/\s+/g, '');
+    const inq = rbParseInquiry(flat);
+    if (inq) return inq;                                       // 문의 답변은 "사망 패널티"·"신녀의 축복" 문구가 들어 있어 호칭 화면보다 먼저 확인
     let kind = '';
     if (/두려움|사망패널티|복구횟수/.test(flat)) kind = 'recovery';
     else if (/축복의기사|신녀의축복|축복사용횟수/.test(flat)) kind = 'blessing';
@@ -4726,6 +4893,12 @@ function rbParseShot(raw) {
     return { kind: kind, value: value, conf: conf };
 }
 function rbMergeReads(a, b) {                       // a: 1차(대비 보정), b: 2차(원본)
+    if (a.kind === 'inquiry' || b.kind === 'inquiry') {
+        const v1 = a.value !== null && a.value !== undefined ? a.value : (b.value !== undefined ? b.value : null);
+        const v2 = a.value2 !== null && a.value2 !== undefined ? a.value2 : (b.value2 !== undefined ? b.value2 : null);
+        const agree = a.kind === 'inquiry' && b.kind === 'inquiry' && a.value === b.value && a.value2 === b.value2;
+        return { kind: 'inquiry', value: v1, value2: v2, conf: (v1 !== null && v2 !== null && (agree || a.conf === 'high')) ? 'high' : 'mid' };
+    }
     const kind = a.kind || b.kind;
     if (a.value !== null && b.value !== null) return { kind: kind, value: a.value, conf: a.value === b.value ? 'high' : 'low' };
     if (a.value !== null) return { kind: kind, value: a.value, conf: a.conf };
@@ -4750,8 +4923,9 @@ function rbEnhance(src) {
     return c;
 }
 
-function rbGetWorker() {
-    if (typeof Tesseract === 'undefined' || !Tesseract || typeof Tesseract.createWorker !== 'function') return Promise.reject(new Error('ocr-unavailable'));
+async function rbGetWorker() {
+    if (typeof Tesseract === 'undefined' && typeof loadLib === 'function') { try { await loadLib('Tesseract'); } catch (e) { /* 아래에서 처리 */ } }      // 사진을 올릴 때 처음 내려받음
+    if (typeof Tesseract === 'undefined' || !Tesseract || typeof Tesseract.createWorker !== 'function') throw new Error('ocr-unavailable');
     if (!rb.workerP) rb.workerP = Promise.resolve(Tesseract.createWorker('kor+eng')).catch(e => { rb.workerP = null; throw e; });
     return rb.workerP;
 }
@@ -4774,13 +4948,16 @@ async function rbReadCanvas(src) {
 const rbCountKind = (kind, except) => rb.shots.filter(x => x.kind === kind && x !== except).length;
 function rbTotals() {
     const t = { recovery: 0, blessing: 0 };
-    rb.shots.forEach(x => { if (t[x.kind] !== undefined) t[x.kind] += Number(x.cnt) || 0; });
+    rb.shots.forEach(x => {
+        if (x.kind === 'inquiry') { t.recovery += Number(x.cnt) || 0; t.blessing += Number(x.cnt2) || 0; }     // 문의 답변 한 장 = 복구 + 축복
+        else if (t[x.kind] !== undefined) t[x.kind] += Number(x.cnt) || 0;
+    });
     return t;
 }
-function rbDefaultKind() {
-    if (rbCountKind('recovery') < RB_MAX_PER_KIND) return 'recovery';
-    if (rbCountKind('blessing') < RB_MAX_PER_KIND) return 'blessing';
-    return '';
+function rbDefaultKind() {                                      // 사진을 읽으면 종류가 자동으로 바뀌므로 여기서는 임시값
+    if (rbCountKind('recovery') === 0) return 'recovery';
+    if (rbCountKind('blessing') === 0) return 'blessing';
+    return 'recovery';
 }
 
 // 파일 → {원본 캔버스(글자 읽기용), 압축한 사진(저장용)}. 저장용은 증빙 확인만 되면 되므로 작게 (사진 한 장 약 50~100KB)
@@ -4818,13 +4995,13 @@ async function rbHandleFiles(input) {
     const files = Array.from(input.files || []);
     input.value = '';
     if (!files.length) return;
-    const room = RB_MAX_PER_KIND * 2 - rb.shots.length;
-    if (room <= 0) { alert('사진은 복구 2장 · 축복 2장, 최대 4장까지 올릴 수 있습니다.'); return; }
-    if (files.length > room) alert('최대 4장까지라서 앞의 ' + room + '장만 사용합니다.');
+    const room = RB_MAX_SHOTS - rb.shots.length;
+    if (room <= 0) { alert('사진은 최대 ' + RB_MAX_SHOTS + '장까지 올릴 수 있습니다.'); return; }
+    if (files.length > room) alert('최대 ' + RB_MAX_SHOTS + '장까지라서 앞의 ' + room + '장만 사용합니다.');
     for (const f of files.slice(0, room)) {
         const prep = await rbPrepare(f);
         if (!prep) { alert('이미지를 읽을 수 없습니다: ' + (f.name || '')); continue; }
-        const shot = { id: ++rb.shotSeq, data: prep.data, kind: rbDefaultKind(), detKind: '', cnt: '', auto: null, conf: '', status: 'reading', manual: false, kindManual: false, _canvas: prep.canvas };
+        const shot = { id: ++rb.shotSeq, data: prep.data, kind: rbDefaultKind(), detKind: '', cnt: '', cnt2: '', auto: null, auto2: null, conf: '', status: 'reading', manual: false, kindManual: false, _canvas: prep.canvas };
         rb.shots.push(shot);
         rbRenderShots();
         rb.ocrQ = rb.ocrQ.then(() => rbOcrShot(shot)).catch(() => {});
@@ -4840,8 +5017,10 @@ async function rbOcrShot(shot) {
         shot.detKind = res.kind || '';
         shot.auto = res.value;
         shot.conf = res.conf;
-        if (res.kind && !shot.kindManual && res.kind !== shot.kind && rbCountKind(res.kind, shot) < RB_MAX_PER_KIND) shot.kind = res.kind;
+        if (res.kind && !shot.kindManual && res.kind !== shot.kind) shot.kind = res.kind;
         if (res.value !== null && !shot.manual) shot.cnt = res.value;        // 사용자가 직접 입력했다면 덮어쓰지 않음
+        shot.auto2 = (res.value2 === undefined) ? null : res.value2;
+        if (res.kind === 'inquiry' && res.value2 !== null && res.value2 !== undefined && !shot.manual2) shot.cnt2 = res.value2;
     } catch (e) {
         shot.status = 'fail';
     } finally {
@@ -4854,13 +5033,22 @@ function rbShotNote(x) {
     if (x.status === 'reading') return '🔍 사진을 읽는 중... (직접 입력해도 됩니다)';
     const parts = [];
     const edited = x.auto !== null && Number(x.cnt) !== x.auto;
+    if (x.kind === 'inquiry') {                                      // 문의 답변 캡처 — 복구·축복 두 값
+        if (x.status === 'fail') return '⚠️ 자동 인식을 사용할 수 없습니다 — 복구·축복 횟수를 직접 입력하세요 (없으면 0)';
+        const e1 = x.auto !== null && Number(x.cnt) !== x.auto, e2 = x.auto2 !== null && Number(x.cnt2) !== x.auto2;
+        if (x.auto === null && x.auto2 === null) parts.push('❌ 횟수를 읽지 못했습니다 — 직접 입력하세요 (없으면 0)');
+        else if (e1 || e2) parts.push('✏️ 직접 수정함 (자동 인식: 복구 ' + (x.auto === null ? '-' : x.auto) + ' · 축복 ' + (x.auto2 === null ? '-' : x.auto2) + ')');
+        else if (x.conf === 'high') parts.push('✅ 자동 인식 (복구 ' + x.auto + ' · 축복 ' + x.auto2 + ')');
+        else parts.push('⚠️ 한쪽만 읽었습니다 (복구 ' + (x.auto === null ? '?' : x.auto) + ' · 축복 ' + (x.auto2 === null ? '?' : x.auto2) + ') — 사진과 맞는지 확인하세요');
+        return parts.join(' · ');
+    }
     if (x.status === 'fail') parts.push('⚠️ 자동 인식을 사용할 수 없습니다 — 횟수를 직접 입력하세요');
     else if (x.auto === null) parts.push('❌ 점수를 읽지 못했습니다 — 횟수를 직접 입력하세요');
     else if (edited) parts.push('✏️ 직접 수정함 (자동 인식: ' + x.auto + ')');
     else if (x.conf === 'high') parts.push('✅ 자동 인식 (' + x.auto + '점)');
     else parts.push('⚠️ ' + x.auto + '점으로 읽었습니다 — 사진과 맞는지 확인하세요');
     if (x.detKind && x.detKind !== x.kind) parts.push('⚠️ 사진은 ' + RB_KIND[x.detKind] + ' 화면으로 보입니다');
-    if (!x.kind) parts.push('⚠️ 종류를 선택하세요 (복구·축복 각 2장까지)');
+    if (!x.kind) parts.push('⚠️ 종류를 선택하세요');
     return parts.join(' · ');
 }
 
@@ -4876,9 +5064,14 @@ function rbRenderShots() {
                         <option value=""${x.kind === '' ? ' selected' : ''}>종류</option>
                         <option value="recovery"${x.kind === 'recovery' ? ' selected' : ''}>복구</option>
                         <option value="blessing"${x.kind === 'blessing' ? ' selected' : ''}>축복</option>
+                        <option value="inquiry"${x.kind === 'inquiry' ? ' selected' : ''}>문의 답변(복구+축복)</option>
                     </select>
-                    <input type="number" id="rb-shot-cnt-${x.id}" min="0" step="1" value="${esc(x.cnt)}" oninput="Settle.rbShotCount(${x.id}, this.value)" placeholder="횟수" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
+                    ${x.kind === 'inquiry' ? `<span style="font-size:0.85rem; color:#555;">복구</span>` : ''}
+                    <input type="number" id="rb-shot-cnt-${x.id}" min="0" step="1" value="${esc(x.cnt)}" oninput="Settle.rbShotCount(${x.id}, this.value)" placeholder="${x.kind === 'inquiry' ? '복구' : '횟수'}" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
                     <span style="font-size:0.85rem; color:#555;">회</span>
+                    ${x.kind === 'inquiry' ? `<span style="font-size:0.85rem; color:#555;">· 축복</span>
+                    <input type="number" id="rb-shot-cnt2-${x.id}" min="0" step="1" value="${esc(x.cnt2)}" oninput="Settle.rbShotCount2(${x.id}, this.value)" placeholder="축복" style="width:84px; margin:0; padding:6px 8px; border:2px solid #ddd; border-radius:6px; font-size:0.95rem;">
+                    <span style="font-size:0.85rem; color:#555;">회</span>` : ''}
                 </div>
                 <div id="rb-shot-note-${x.id}" style="font-size:0.74rem; color:#7f8c8d; margin-top:4px; line-height:1.4;">${esc(rbShotNote(x))}</div>
             </div>
@@ -4902,10 +5095,18 @@ function rbShotCount(id, v) {
     if (note) note.textContent = rbShotNote(x);
     rbRenderTotals();
 }
+function rbShotCount2(id, v) {                                   // 문의 답변 캡처의 축복 횟수
+    const x = rbShotFind(id);
+    if (!x) return;
+    x.cnt2 = (v === '' || v === null) ? '' : Math.max(0, parseInt(v) || 0);
+    x.manual2 = true;
+    const note = $('rb-shot-note-' + x.id);
+    if (note) note.textContent = rbShotNote(x);
+    rbRenderTotals();
+}
 function rbShotKind(id, v) {
     const x = rbShotFind(id);
     if (!x) return;
-    if (v && rbCountKind(v, x) >= RB_MAX_PER_KIND) { alert(RB_KIND[v] + ' 사진은 ' + RB_MAX_PER_KIND + '장까지 올릴 수 있습니다.'); rbRenderShots(); return; }
     x.kind = v;
     x.kindManual = true;
     rbRenderShots();
@@ -4976,18 +5177,32 @@ async function rbSubmit() {
     if (rb.shots.some(x => x.status === 'reading' && !x.manual)) { alert('사진을 읽는 중입니다. 잠시 뒤에 다시 눌러주세요. (횟수를 직접 입력해도 됩니다)'); return; }
     for (let i = 0; i < rb.shots.length; i++) {
         const x = rb.shots[i];
-        if (!x.kind) { alert((i + 1) + '번째 사진의 종류(복구/축복)를 선택하세요.'); return; }
-        if (x.cnt === '' || isNaN(Number(x.cnt)) || Number(x.cnt) < 0) { alert((i + 1) + '번째 사진의 횟수를 입력하세요.'); return; }
+        if (!x.kind) { alert((i + 1) + '번째 사진의 종류(복구/축복/문의 답변)를 선택하세요.'); return; }
+        if (x.kind === 'inquiry') {                                                 // 문의 답변: 복구·축복 중 적힌 것만 있어도 됨 (비워 두면 0회)
+            const a = x.cnt === '' ? 0 : Number(x.cnt), b = x.cnt2 === '' ? 0 : Number(x.cnt2);
+            if (isNaN(a) || isNaN(b) || a < 0 || b < 0) { alert((i + 1) + '번째 사진(문의 답변)의 복구·축복 횟수를 확인하세요.'); return; }
+            if (a + b <= 0) { alert((i + 1) + '번째 사진(문의 답변)의 복구 또는 축복 횟수를 입력하세요.'); return; }
+        } else if (x.cnt === '' || isNaN(Number(x.cnt)) || Number(x.cnt) < 0) { alert((i + 1) + '번째 사진의 횟수를 입력하세요.'); return; }
     }
-    if (rbCountKind('recovery') > RB_MAX_PER_KIND || rbCountKind('blessing') > RB_MAX_PER_KIND) { alert('복구·축복 사진은 각각 ' + RB_MAX_PER_KIND + '장까지입니다.'); return; }
+    if (rb.shots.length > RB_MAX_SHOTS) { alert('사진은 최대 ' + RB_MAX_SHOTS + '장까지입니다.'); return; }
     const t = rbTotals();
     if (t.recovery + t.blessing + transfer <= 0) { alert('복구·축복·이전 횟수가 모두 0입니다. 횟수를 확인하세요.'); return; }
-    // 같은 사진을 두 번 올렸는지
-    for (const kind of ['recovery', 'blessing']) {
-        const same = rb.shots.filter(x => x.kind === kind);
-        if (same.length === 2 && same[0].data === same[1].data) { alert(RB_KIND[kind] + ' 사진이 같은 사진으로 두 번 올라갔습니다. 하나를 지워주세요.'); return; }
-        if (same.length === 2 && Number(same[0].cnt) === Number(same[1].cnt) && !confirm(RB_KIND[kind] + ' 사진 두 장의 횟수가 같습니다(' + same[0].cnt + '회).\n서로 다른 캐릭터 사진이 맞나요? 합산해서 신청합니다.')) return;
+    // 같은 사진을 두 번 올렸는지 / 같은 종류에서 횟수가 똑같은 사진이 있는지 (서로 다른 캐릭터 사진이 맞는지 확인)
+    for (let i = 0; i < rb.shots.length; i++) {
+        for (let j = i + 1; j < rb.shots.length; j++) {
+            if (rb.shots[i].data === rb.shots[j].data) { alert((i + 1) + '번째와 ' + (j + 1) + '번째 사진이 같은 사진입니다. 하나를 지워주세요.'); return; }
+        }
     }
+    const sameCnt = [];
+    for (let i = 0; i < rb.shots.length; i++) {
+        for (let j = i + 1; j < rb.shots.length; j++) {
+            const p = rb.shots[i], q = rb.shots[j];
+            if (p.kind !== q.kind) continue;
+            const eq = p.kind === 'inquiry' ? (Number(p.cnt) || 0) === (Number(q.cnt) || 0) && (Number(p.cnt2) || 0) === (Number(q.cnt2) || 0) : Number(p.cnt) === Number(q.cnt);
+            if (eq) sameCnt.push((i + 1) + '번·' + (j + 1) + '번 (' + RB_KIND[p.kind] + ' ' + (Number(p.cnt) || 0) + (p.kind === 'inquiry' ? '/' + (Number(p.cnt2) || 0) : '') + '회)');
+        }
+    }
+    if (sameCnt.length && !confirm('횟수가 똑같은 사진이 있습니다: ' + sameCnt.join(', ') + '\n서로 다른 캐릭터 사진이 맞나요? 모두 합산해서 신청합니다.')) return;
     // 점수는 한 주 누적값이라 한 사람당 한 건만 유지: 확정 전 신청은 새 내용으로 교체(재신청), 확정되면 불가 — 서버 값으로 확인
     let existing = localMine;
     try { existing = Object.values((await db.ref('boss_reimburse/' + week).once('value')).val() || {}).filter(r => r && Number(r.userId) === Number(user.id)); } catch (e) { /* 화면에 있는 값으로 확인 */ }
@@ -5007,7 +5222,9 @@ async function rbSubmit() {
     const req = {
         id: id, userId: Number(user.id), name: user.name,
         recoveryCnt: t.recovery, blessingCnt: t.blessing, transferCnt: transfer,
-        shots: rb.shots.map(x => ({ kind: x.kind, cnt: Number(x.cnt) || 0, auto: x.auto === null ? null : x.auto })),   // 사진별 횟수 + 자동 인식값(수정 여부 확인용)
+        shots: rb.shots.map(x => x.kind === 'inquiry'
+            ? { kind: 'inquiry', cnt: Number(x.cnt) || 0, cnt2: Number(x.cnt2) || 0, auto: x.auto === null ? null : x.auto, auto2: x.auto2 === null || x.auto2 === undefined ? null : x.auto2 }
+            : { kind: x.kind, cnt: Number(x.cnt) || 0, auto: x.auto === null ? null : x.auto }),   // 사진별 횟수 + 자동 인식값(수정 여부 확인용)
         memo: memo, imgCount: rb.shots.length, status: 'pending', paid: false, by: deviceId(), createdAt: nowIso()
     };
     const keep = old.find(o => Number(o.extraAmount) > 0);                  // 운영진이 넣어 둔 추가비용은 재신청해도 유지
@@ -5093,12 +5310,14 @@ function rbRender() {                                      // 관리자: 이 주
         box.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:20px; margin:0;">이 주차에 접수된 신청이 없습니다.</p>';
         rbRenderSummary();
         rbRenderOpenAll();
+        rbRankSoon();
         return;
     }
     box.innerHTML = rb.requests.map(r => rbCardHtml(r, 'admin')).join('');
     rb.open.forEach(k => rbPaintImages(k));
     rbRenderSummary();
-    rbRenderOpenAll();                                      // 열어 둔 주의 변경(확정·지급 등)을 모든 주 요약에도 바로 반영
+    rbRenderOpenAll();
+    rbRankSoon();                                      // 열어 둔 주의 변경(확정·지급 등)을 모든 주 요약에도 바로 반영
 }
 
 // ── 사용자 화면: 내가 받을 돈 / 내 신청 내역 ──
@@ -5185,6 +5404,7 @@ function rbRenderMine() {
 function rbShotsLine(r) {
     if (!Array.isArray(r.shots) || !r.shots.length) return '';
     const parts = r.shots.map(x => {
+        if (x.kind === 'inquiry') return '문의 답변 복구 ' + fmt(x.cnt) + '회 · 축복 ' + fmt(x.cnt2) + '회' + ((x.auto === null || x.auto === undefined) && (x.auto2 === null || x.auto2 === undefined) ? ' (직접 입력)' : '');
         const k = RB_KIND[x.kind] || '?';
         const auto = (x.auto === undefined || x.auto === null) ? ' (직접 입력)' : (Number(x.auto) !== Number(x.cnt) ? ' ✏️수정(자동 인식 ' + x.auto + ')' : '');
         return k + ' ' + fmt(x.cnt) + '회' + auto;
@@ -5492,6 +5712,492 @@ function rbRenderSummary() {
     box.innerHTML = html;
 }
 
+
+// ── 🏆 지급 현황 · 순위 · 못 받은 사람 (관리자, 읽기 전용) ──
+//   확정(approved)된 신청만 금액으로 셈. 기간: 지난 주 / 이번 주 / 최근 4주 / 최근 8주 (지난 주 = 이번 주 바로 앞 완료된 주)
+const RB_RANK_RANGES = [
+    { k: 'last', label: '지난 주', weeks: () => [rbRecentWeeks(2)[1]] },
+    { k: 'cur', label: '이번 주', weeks: () => [rbRecentWeeks(1)[0]], onlyOpen: true },
+    { k: 'w4', label: '최근 4주', weeks: () => rbRecentWeeks(5).slice(1) },
+    { k: 'w8', label: '최근 8주', weeks: () => rbRecentWeeks(9).slice(1) }
+];
+rb.rank = { range: 'last', data: {}, at: 0, busy: false, err: '', timer: null, loaded: false, show: 'all' };
+// 전체 기간 누적 미지급 (확정됐지만 아직 지급 안 한 금액, 주차 상관없이 모두 합산) — [지급을 기다리는 신청 (모든 주)]와 같은 데이터
+function rbUnpaidAll() {                                  // 사람별 누적 미지급 (확정됐지만 지급 전, 모든 주 합산). 아직 못 읽었으면 null
+    const o = rb.openAll;
+    if (!o.at) return null;
+    const weeks = Object.assign({}, o.weeks);
+    if (rb.week && rb.inited) weeks[rb.week] = rb.requests;                                  // 지금 열어 둔 주는 실시간 값으로
+    const by = {}; let total = 0, cnt = 0, oldest = '';
+    Object.keys(weeks).forEach(wk => (weeks[wk] || []).forEach(q => {
+        if (!q || q.status !== 'approved' || q.paid) return;
+        const a = rbAmount(q);
+        if (a <= 0) return;
+        const u = by[String(q.userId)] || (by[String(q.userId)] = { amount: 0, cnt: 0, oldest: '' });
+        u.amount += a; u.cnt++; if (!u.oldest || wk < u.oldest) u.oldest = wk;
+        total += a; cnt++; if (!oldest || wk < oldest) oldest = wk;
+    }));
+    return { by, total, cnt, oldest, people: Object.keys(by).length };
+}
+function rbTotalUnpaidHtml() {
+    const o = rb.openAll, all = rbUnpaidAll();
+    if (!all) return `<div style="margin-bottom:10px; padding:10px 12px; background:#fff8e1; border:1px solid #f5d98b; border-radius:8px; font-size:0.84rem; color:#a04000;">💸 전체 기간 누적 미지급: ${o.err ? '불러오지 못했어요' : '계산 중…'}</div>`;
+    if (!all.total) return '<div style="margin-bottom:10px; padding:10px 12px; background:#eafaf1; border:1px solid #a9dfbf; border-radius:8px; font-size:0.86rem; color:#1e8449; font-weight:bold;">✅ 전체 기간 누적 미지급 없음 — 확정된 복구비를 모두 지급했어요</div>';
+    return `<div style="margin-bottom:10px; padding:10px 14px; background:#fff3cd; border:1px solid #f0c36d; border-radius:8px;">
+        <div style="font-size:0.78rem; color:#7f6000;">💸 전체 기간 누적 미지급 <span style="color:#a68a3a;">(위 기간과 상관없이 지금까지 못 준 확정 금액)</span></div>
+        <div style="font-size:1.25rem; font-weight:bold; color:#c0392b; margin:2px 0;">${fmt(all.total)} ${UNIT}</div>
+        <div style="font-size:0.78rem; color:#7f6000;">${all.people}명 · ${all.cnt}건 · 가장 오래된 건: ${esc(rbWeekName(all.oldest))}</div>
+    </div>`;
+}
+const rbRankRanges = () => RB_RANK_RANGES.filter(x => !x.onlyOpen || rbCurWeekShown());
+function rbRankSoon() {                                    // 신청·확정·지급이 바뀌면 잠깐 뒤에 다시 읽음
+    const r = rb.rank;
+    if (!r.loaded) return;
+    clearTimeout(r.timer);
+    r.timer = setTimeout(() => rbRankLoad(true), 1500);
+}
+async function rbRankLoad(force) {
+    const r = rb.rank;
+    if (!isAdmin || r.busy || !depsOk() || !$('rb-rank-body')) return;
+    if (!force && r.loaded && Date.now() - r.at < 60000) { rbRankRender(); return; }
+    r.busy = true; r.err = '';
+    try {
+        const keys = rbRecentWeeks(9);                                                    // 이번 주 + 지난 8주
+        const snap = await db.ref('boss_reimburse').orderByKey().startAt(keys[keys.length - 1]).endAt(keys[0]).once('value'), out = {};
+        snap.forEach(wk => { out[wk.key] = Object.values(wk.val() || {}).filter(x => x && x.id); });
+        r.data = out; r.at = Date.now(); r.loaded = true;
+        if (rb.person.id) { rb.person.cache = null; rbPersonLoad(true); }
+    } catch (e) { r.err = e && e.message ? e.message : String(e); }
+    r.busy = false;
+    rbRankRender();
+}
+function rbRankNoReq(open) { rb.rank.noReqOpen = !!open; }                  // 새로 그려도 펼침 상태 유지
+function rbRankSet(k) { rb.rank.range = k; rbRankRender(); }
+function rbRankShow(v) { rb.rank.show = v; rbRankRender(); }
+function rbRankCalc() {                                    // 선택한 기간의 사람별 집계
+    const rg = rbRankRanges().find(x => x.k === rb.rank.range) || RB_RANK_RANGES[0];
+    const weeks = rg.weeks(), by = {}, pend = {};
+    weeks.forEach(wk => (rb.rank.data[wk] || []).forEach(q => {
+        const uid = String(q.userId);
+        if (q.status === 'approved') {
+            const u = by[uid] || (by[uid] = { userId: q.userId, name: q.name, rec: 0, bless: 0, trf: 0, amount: 0, unpaid: 0, paidAt: '' });
+            u.name = q.name || u.name;
+            u.rec += Number(q.recoveryCnt) || 0; u.bless += Number(q.blessingCnt) || 0; u.trf += Number(q.transferCnt) || 0;
+            const a = rbAmount(q);
+            u.amount += a;
+            if (!q.paid) u.unpaid += a; else if (q.paidAt && String(q.paidAt) > u.paidAt) u.paidAt = String(q.paidAt);
+        } else if (q.status === 'pending') {
+            pend[uid] = q.name;
+        }
+    }));
+    const rows = Object.values(by).sort((a, b) => b.amount - a.amount || koCmp(a.name, b.name));
+    let rank = 0;                                          // 같은 금액은 같은 순위 (1,2,2,4)
+    rows.forEach((u, i) => { if (i === 0 || u.amount !== rows[i - 1].amount) rank = i + 1; u.rank = rank; });
+    // 사람마다 한 가지로 분류: 못 받은 사람(신청했지만 확정 대기 · 확정됐지만 미지급) / 받은 사람(전부 지급 완료) / 안 받은 사람(신청 자체가 없음)
+    const rejected = {};
+    weeks.forEach(wk => (rb.rank.data[wk] || []).forEach(q => { if (q.status === 'rejected') rejected[String(q.userId)] = true; }));
+    const waiting = [], received = [], none = [], seen = new Set();
+    rows.forEach(u => {
+        const uid = String(u.userId); seen.add(uid);
+        const isPend = Object.prototype.hasOwnProperty.call(pend, uid);
+        if (u.unpaid > 0 || isPend) waiting.push({ id: u.userId, name: u.name, pending: isPend, unpaid: u.unpaid });
+        else received.push(u);
+    });
+    Object.keys(pend).forEach(uid => { if (!seen.has(uid)) { seen.add(uid); waiting.push({ id: Number(uid), name: pend[uid], pending: true, unpaid: 0 }); } });
+    getUsers().filter(u => u && u.isActive !== false && !seen.has(String(u.id))).forEach(u => none.push({ id: u.id, name: u.name, rejected: !!rejected[String(u.id)] }));
+    waiting.sort((a, b) => (b.pending - a.pending) || (b.unpaid - a.unpaid) || koCmp(a.name, b.name));
+    none.sort((a, b) => koCmp(a.name, b.name));
+    return { rg, weeks, rows, waiting, received, none, total: rows.reduce((s, u) => s + u.amount, 0), unpaid: rows.reduce((s, u) => s + u.unpaid, 0) };
+}
+function rbRankRender() {
+    const tabs = $('rb-rank-tabs'), body = $('rb-rank-body');
+    if (!tabs || !body) return;
+    const r = rb.rank;
+    if (!rbRankRanges().some(v => v.k === r.range)) r.range = 'last';
+    rbPersonFillSel();
+    tabs.innerHTML = rbRankRanges().map(x => `<button onclick="Settle.rbRankSet('${x.k}')" style="padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${r.range === x.k ? 'background:#2c3e50; color:white; border:2px solid #2c3e50;' : 'background:white; color:#2c3e50; border:2px solid #d5d8dc;'}">${x.label}</button>`).join('')
+        + `<button onclick="Settle.rbRankLoad(true)" style="padding:7px 12px; border-radius:16px; font-size:0.8rem; cursor:pointer; background:white; color:#5D6D7E; border:2px solid #d5d8dc;">🔄</button>`;
+    if (!r.loaded) { body.innerHTML = r.err ? `<p style="color:#c0392b; font-size:0.85rem; margin:0;">불러오지 못했어요: ${esc(r.err)}</p>` : '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0;">불러오는 중…</p>'; return; }
+    const c = rbRankCalc();
+    const range = c.weeks.length === 1 ? rbWeekName(c.weeks[0]) : rbPeriodText(c.weeks[c.weeks.length - 1]).split('~')[0].trim() + ' ~ ' + rbPeriodText(c.weeks[0]).split('~')[1].replace('사용분', '').trim() + ' (' + c.weeks.length + '주)';
+    const tile = (label, val, bg, color) => `<div style="flex:1; min-width:90px; background:${bg}; border-radius:8px; padding:10px; text-align:center;"><div style="font-size:0.74rem; color:#7f8c8d;">${label}</div><div style="font-size:1rem; font-weight:bold; color:${color};">${val}</div></div>`;
+    let h = `<div style="font-size:0.8rem; color:#7f8c8d; margin-bottom:8px;">📅 ${esc(range)}</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        ${tile('받은 사람', c.received.length + '명', '#d5f4e6', '#27ae60')}
+        ${tile('못 받은 사람', c.waiting.length + '명', '#fdedec', '#c0392b')}
+        ${tile('안 받은 사람', c.none.length + '명', '#f4f6f7', '#7f8c8d')}
+        ${tile('확정 총액', fmt(c.total), '#e8f4fd', '#2980b9')}
+        ${tile('이 기간 미지급', fmt(c.unpaid), '#fef9e7', '#d35400')}
+    </div>
+    ${rbTotalUnpaidHtml()}
+    <div style="font-size:0.74rem; color:#95a5a6; margin:-4px 0 10px; line-height:1.5;">받은 사람 = 신청한 복구비를 모두 받음 · 못 받은 사람 = 신청했지만 아직 못 받음 · 안 받은 사람 = 신청할 게 없어서 신청도 안 함</div>`;
+    const cum = rbUnpaidAll();
+    const medal = (n) => n === 1 ? '🥇' : n === 2 ? '🥈' : n === 3 ? '🥉' : n + '위';
+    if (c.rows.length === 0) h += '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0 0 10px;">이 기간에 확정된 복구비가 없습니다.</p>';
+    else h += c.rows.map(u => `
+        <div style="display:flex; align-items:center; gap:10px; padding:9px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white;">
+            <div style="min-width:38px; text-align:center; font-weight:bold; color:#5D6D7E;">${medal(u.rank)}</div>
+            <div style="flex:1; min-width:0; cursor:pointer;" onclick="Settle.rbPersonPick('${Number(u.userId)}', true)"><div style="font-weight:bold; color:#2c3e50;">${esc(u.name)} <span style="font-size:0.72rem; color:#2980b9; font-weight:normal;">이력 ›</span></div>
+                <div style="font-size:0.78rem; color:#7f8c8d;">복구 ${fmt(u.rec)} · 축복 ${fmt(u.bless)}${u.trf ? ' · 이전 ' + fmt(u.trf) : ''}</div></div>
+            <div style="text-align:right;"><div style="font-weight:bold; color:#2980b9;">${fmt(u.amount)} ${UNIT}</div>
+                ${(() => { const cu = cum ? (cum.by[String(u.userId)] ? cum.by[String(u.userId)].amount : 0) : u.unpaid;
+                    if (cu === 0) return '<span style="font-size:0.76rem; color:#27ae60; font-weight:bold;">💵 지급완료</span>';
+                    return `<span style="font-size:0.76rem; color:#d35400; font-weight:bold;">💸 ${cum ? '누적 ' : ''}미지급 ${fmt(cu)}</span>` + (cum && u.unpaid !== cu ? `<div style="font-size:0.7rem; color:#95a5a6;">이 기간 ${fmt(u.unpaid)}</div>` : ''); })()}</div>
+        </div>`).join('');
+    const cumOf = (m) => cum ? ((cum.by[String(m.id)] || {}).amount || 0) : (m.unpaid || 0);
+    const chip = (m, pre, post, bg, bd, col) => `<span onclick="Settle.rbPersonPick('${Number(m.id)}', true)" style="cursor:pointer; padding:3px 9px; background:${bg}; border:1px solid ${bd}; border-radius:12px; font-size:0.82rem; color:${col};">${pre}${esc(m.name)}${post}</span>`;
+    h += `<div style="margin-top:12px; padding:10px 12px; background:#fdf6f5; border:1px solid #f5c6c0; border-radius:8px;">
+        <div style="font-weight:bold; color:#c0392b; font-size:0.9rem; margin-bottom:2px;">🙅 못 받은 사람 ${c.waiting.length}명</div>
+        <div style="font-size:0.74rem; color:#95a5a6; margin-bottom:8px;">신청은 했는데 아직 못 받았어요 (⏳ 확정 대기 · 💸 확정됐지만 미지급 — 금액은 지난 이력까지 합친 누적)</div>
+        ${c.waiting.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap;">${c.waiting.map(m => chip(m, (m.pending ? '⏳ ' : '') + (cumOf(m) ? '💸 ' : ''), cumOf(m) ? ' <b>' + fmt(cumOf(m)) + '</b>' : '', m.pending ? '#fef9e7' : 'white', m.pending ? '#f0d98c' : '#e5c6c2', '#a04000')).join('')}</div>` : '<div style="font-size:0.85rem; color:#27ae60;">✅ 기다리는 사람이 없어요.</div>'}
+    </div>
+    ${c.none.length ? `<details ${r.noReqOpen ? 'open' : ''} ontoggle="Settle.rbRankNoReq(this.open)" style="margin-top:8px; padding:8px 12px; background:#f8f9fa; border:1px solid #e5e8ea; border-radius:8px;"><summary style="cursor:pointer; font-size:0.86rem; font-weight:bold; color:#7f8c8d;">💤 안 받은 사람 ${c.none.length}명 <span style="font-weight:normal; font-size:0.76rem;">· 신청할 게 없어서 신청 안 함 · 눌러서 펼치기</span></summary><div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">${c.none.map(m => chip(m, '', m.rejected ? ' <span style="font-size:0.7rem; color:#c0392b;">(반려)</span>' : '', 'white', '#dfe3e6', '#2c3e50')).join('')}</div></details>` : ''}`;
+    body.innerHTML = h;
+}
+
+
+// ── 👤 사람별 지급 이력 (관리자, 읽기 전용): 최근 26주에서 그 사람의 신청을 모두 모아 보여줌 ──
+rb.person = { id: '', rows: [], busy: false, err: '', seq: 0, cache: null, at: 0 };
+function rbPersonFillSel() {
+    const sel = $('rb-person-sel');
+    if (!sel) return;
+    const prev = rb.person.id, us = getUsers().filter(u => u && u.isActive !== false).sort((a, b) => koCmp(a.name, b.name));
+    const sig = us.map(u => u.id + ':' + u.name).join('|');
+    if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig;
+        sel.innerHTML = '<option value="">길드원을 선택하세요</option>' + us.map(u => `<option value="${Number(u.id)}">${esc(u.name)}</option>`).join('');
+    }
+    sel.value = prev;
+    if (!prev) { const b = $('rb-person-body'); if (b && !b.innerHTML) b.innerHTML = '<p style="color:#95a5a6; font-size:0.82rem; margin:0;">위 목록에서 고르거나, 순위의 이름을 눌러 보세요. 최근 26주의 신청·확정·지급 이력이 나와요.</p>'; }
+}
+async function rbPersonPick(id, scroll) {
+    if (!isAdmin) return;
+    rb.person.id = String(id || '');
+    const sel = $('rb-person-sel'); if (sel) sel.value = rb.person.id;
+    const body = $('rb-person-body');
+    if (!rb.person.id) { if (body) body.innerHTML = ''; rbPersonFillSel(); return; }
+    if (scroll && $('rb-person') && $('rb-person').scrollIntoView) $('rb-person').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await rbPersonLoad(false);
+}
+async function rbPersonLoad(force) {
+    const P = rb.person, body = $('rb-person-body');
+    if (!body || !depsOk()) return;
+    const my = ++P.seq;
+    if (!P.cache || force || Date.now() - P.at > 60000) {
+        body.innerHTML = '<p style="color:#95a5a6; text-align:center; padding:10px; margin:0;">불러오는 중…</p>';
+        try {
+            const keys = rbRecentWeeks(26);
+            const snap = await db.ref('boss_reimburse').orderByKey().startAt(keys[keys.length - 1]).endAt(keys[0]).once('value'), out = [];
+            snap.forEach(wk => { Object.values(wk.val() || {}).forEach(q => { if (q && q.id) out.push(Object.assign({}, q, { _week: wk.key })); }); });
+            P.cache = out; P.at = Date.now(); P.err = '';
+        } catch (e) { P.err = e && e.message ? e.message : String(e); }
+    }
+    if (my !== P.seq) return;                                                // 그 사이 다른 사람을 골랐으면 이번 결과는 버림
+    if (P.err && !P.cache) { body.innerHTML = `<p style="color:#c0392b; font-size:0.85rem; margin:0;">불러오지 못했어요: ${esc(P.err)}</p>`; return; }
+    rbPersonRender();
+}
+function rbPersonRender() {
+    const P = rb.person, body = $('rb-person-body');
+    if (!body || !P.id || !P.cache) return;
+    const user = getUsers().find(u => String(u.id) === P.id);
+    const curKey = ymd(weekStartWed(nowD())), hideCur = !rbCurWeekShown();
+    const list = P.cache.filter(q => String(q.userId) === P.id && !(hideCur && q._week === curKey)).sort((a, b) => String(b._week).localeCompare(String(a._week)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const ok = list.filter(q => q.status === 'approved');
+    const total = ok.reduce((s, q) => s + rbAmount(q), 0), unpaid = ok.filter(q => !q.paid).reduce((s, q) => s + rbAmount(q), 0);
+    const pend = list.filter(q => q.status === 'pending').length;
+    const tile = (label, val, bg, color) => `<div style="flex:1; min-width:84px; background:${bg}; border-radius:8px; padding:9px; text-align:center;"><div style="font-size:0.72rem; color:#7f8c8d;">${label}</div><div style="font-size:0.95rem; font-weight:bold; color:${color};">${val}</div></div>`;
+    let h = `<div style="font-weight:bold; color:#2c3e50; margin-bottom:6px;">${esc(user ? user.name : (list[0] && list[0].name) || '')} <span style="font-weight:normal; font-size:0.76rem; color:#7f8c8d;">최근 26주</span></div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        ${tile('신청', list.length + '건', '#f4f6f7', '#5D6D7E')}
+        ${tile('확정 합계', fmt(total), '#e8f4fd', '#2980b9')}
+        ${tile('지급 완료', fmt(total - unpaid), '#d5f4e6', '#27ae60')}
+        ${tile('미지급', fmt(unpaid), unpaid ? '#fef9e7' : '#f4f6f7', unpaid ? '#d35400' : '#95a5a6')}
+    </div>`;
+    if (pend) h += `<div style="margin-bottom:8px; padding:7px 10px; background:#fef9e7; border-radius:8px; font-size:0.82rem; color:#d35400;">⏳ 확인 대기 ${pend}건 (확정 전이라 합계에 안 들어가요)</div>`;
+    if (!list.length) h += '<p style="color:#95a5a6; text-align:center; padding:12px; margin:0;">최근 26주 동안 신청 기록이 없습니다.</p>';
+    else h += list.map(q => {
+        const st = q.status === 'approved' ? (q.paid ? ['💵 지급완료' + (q.paidAt ? ' ' + md(new Date(q.paidAt)) : ''), '#27ae60', '#eafaf1'] : ['✅ 확정 · 미지급', '#d35400', '#fef9e7'])
+            : q.status === 'pending' ? ['⏳ 확인 대기', '#a04000', '#fef9e7'] : ['❌ 반려', '#c0392b', '#fdedec'];
+        const amt = q.status === 'approved' ? fmt(rbAmount(q)) + ' ' + UNIT : (q.status === 'pending' ? '(예상 ' + fmt(rbAmount(q)) + ')' : '-');
+        return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:9px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white;">
+            <div><div style="font-weight:bold; color:#2c3e50; font-size:0.88rem;">${esc(rbWeekName(q._week))}</div>
+                <div style="font-size:0.78rem; color:#7f8c8d;">${esc(rbCntText(q))}${Number(q.extraAmount) ? ' · 추가 ' + fmt(q.extraAmount) : ''}</div></div>
+            <div style="text-align:right;"><div style="font-weight:bold; color:#2980b9;">${amt}</div>
+                <span style="display:inline-block; margin-top:2px; padding:2px 8px; border-radius:10px; font-size:0.74rem; font-weight:bold; color:${st[1]}; background:${st[2]};">${st[0]}</span></div>
+        </div>`;
+    }).join('');
+    body.innerHTML = h;
+}
+
+
+// ============================================================
+// 🚨 관리자 임시 출석 체크 — 정해진 스케줄 말고 급하게 출석을 받고 싶을 때 (출석 탭 맨 위, 관리자에게만 보임)
+//   · 서버 · 출석 가능 시간(5/10/15/30분) · [통계에 포함 / 포함하지 않음]을 정해서 "지금" 바로 엽니다 (정규 보스 출석 시간 중에는 열 수 없음)
+//   · 열려 있는 동안만 오늘의 보스처럼 끼어들어(schedules 에 adhoc:true 로 잠깐 추가) 길드원 화면에 현재 보스로 나오고, 이름 카드의 [출석하기]로 출석함
+//     → 정규 스케줄 목록 · 서버 배정 · 출석률 설정 같은 화면에는 나오지 않음 (그 화면들은 정규 일정만 봄)
+//   · 저장: boss_adhoc/{id} (정의) + boss_attendance/{날짜}_{id} (출석 기록, 다른 보스와 같은 형식)
+//       통계에 포함하지 않음 → 기록에 adhocNoStats:true → 통계 · 내 출석 · 분배 계산이 이 기록을 건너뜀
+//       통계에 포함 → 다른 보스처럼 세어짐. 서버를 골랐으면 그 서버 사람만 분모에 들어가도록 서버 배정(boss_schedule_assignments)에 담당 서버로 기록
+//   · 일반 길드원도 열 수 있음 (내 이름이 등록된 사람 · 통계에는 들어가지 않는 상태로만 열림). 관리자가 [최근 임시 출석 체크]에서 확인하고 [통계에 넣기]로 바꿈
+//   · 마감 · 시간 연장 · 통계 포함 여부는 나중에도 바꿀 수 있음 (관리자) (출석 기록은 그대로 두고 계산에서만 넣고 뺌)
+// ============================================================
+const ADHOC_SERVERS = { all: '전체', jingir: '진기르', pandora: '판도라', support: '지원' };
+state.adhoc = { defs: {}, cnt: {}, cntAt: {}, formOpen: false, form: { name: '', server: 'all', after: 10, count: false }, on: false };
+const adhocTimeMin = (t) => { const p = String(t || '0:0').split(':').map(Number); return (p[0] || 0) * 60 + (p[1] || 0); };
+const adhocKey = (d) => d.date + '_' + d.id;
+const adhocLabel = (d) => '[임시' + (d.server && d.server !== 'all' ? '·' + (ADHOC_SERVERS[d.server] || d.server) : '') + '] ' + (d.name || '임시 출석 체크');
+function adhocActive() {                                          // 지금 출석을 받고 있는 임시 출석 체크 (오늘 · 마감 안 함 · 출석 가능 시간 안)
+    const now = nowD(), today = ymd(now), nm = now.getHours() * 60 + now.getMinutes();
+    return Object.values(state.adhoc.defs).filter(d => d && d.id && d.date === today && !d.closedAt && nm >= adhocTimeMin(d.time) && nm <= adhocTimeMin(d.time) + (Number(d.after) || 10))
+        .sort((a, b) => adhocTimeMin(a.time) - adhocTimeMin(b.time));
+}
+function adhocToSchedule(d) {
+    return { id: d.id, name: adhocLabel(d), dayOfWeek: new Date(d.date + 'T00:00:00').getDay(), time: d.time, attendBefore: 0, attendAfter: Number(d.after) || 10, isActive: true, adhoc: true, adhocServer: d.server || 'all', adhocCount: !!d.countStats };
+}
+function adhocSync() {                                             // 열려 있는 임시 출석 체크를 schedules 에 끼워 넣거나 뺌. 바뀌었으면 true
+    if (typeof schedules === 'undefined' || !Array.isArray(schedules)) return false;
+    const act = adhocActive().map(adhocToSchedule), cur = schedules.filter(x => x.adhoc);
+    const sig = (a) => a.map(x => x.id + ':' + x.attendAfter + ':' + x.name).join('|');
+    if (sig(act) === sig(cur)) return false;
+    schedules = schedules.filter(x => !x.adhoc).concat(act);
+    return true;
+}
+async function adhocLoadCounts(force) {                            // 최근 임시 출석 체크마다 출석자 수 · 이름 (진행 중인 것은 자주, 지난 것은 한 번만)
+    if (!depsOk()) return;
+    const act = new Set(adhocActive().map(d => d.id));
+    const list = adhocRecent(8).filter(d => force || act.has(d.id) || !state.adhoc.cnt[d.id] || (act.has(d.id) && Date.now() - (state.adhoc.cntAt[d.id] || 0) > 8000));
+    await Promise.all(list.map(async d => {
+        try {
+            const v = (await db.ref('boss_attendance/' + adhocKey(d) + '/attendees').once('value')).val() || {}, names = [];
+            Object.keys(v).forEach(uid => { const st = normalizeStatus(v[uid]); if (st === 'present' || st === 'late') { const u = userById(uid); names.push(u ? u.name : '#' + uid); } });
+            state.adhoc.cnt[d.id] = { n: names.length, names: names.sort(koCmp) }; state.adhoc.cntAt[d.id] = Date.now();
+        } catch (e) { /* 다음에 다시 */ }
+    }));
+}
+function adhocRecent(n) { return Object.values(state.adhoc.defs).filter(d => d && d.id).sort((a, b) => String(b.createdAt || b.id).localeCompare(String(a.createdAt || a.id))).slice(0, n); }
+function ensureAdhoc() {
+    if (state.adhoc.on || !depsOk()) return;
+    state.adhoc.on = true;
+    const ref = db.ref('boss_adhoc'), q = (ref.orderByKey && ref.orderByKey().limitToLast) ? ref.orderByKey().limitToLast(40) : ref;
+    q.on('value', snap => {
+        state.adhoc.defs = snap.val() || {};
+        const changed = adhocSync();
+        adhocWatch();
+        if (changed && typeof refreshTimeBasedUI === 'function') { try { refreshTimeBasedUI(); } catch (e) { /* 무시 */ } }
+        renderAdhocBar(true);
+        if (isAdmin) adhocLoadCounts(false).then(() => renderAdhocBar(true));        // 출석 인원은 관리자만 읽음
+    });
+    setInterval(() => { adhocWatch(); if (isAdmin && adhocActive().length) renderAdhocBar(false); }, 10000);          // 진행 중에는 남은 시간을 10초마다 (출석 인원은 실시간)
+}
+function adhocWatch() {                                            // 진행 중인 임시 출석 체크의 출석 인원을 실시간으로 (출석하는 즉시 관리자 줄의 인원이 올라감)
+    const A = state.adhoc, act = isAdmin ? adhocActive()[0] : null, want = act ? act.id : '';
+    if (A.watchId === want) return;
+    if (A.watchRef) { try { A.watchRef.off('value', A.watchCb); } catch (e) { /* 무시 */ } }
+    A.watchId = want; A.watchRef = null; A.watchCb = null;
+    if (!want || !depsOk()) return;
+    const ref = db.ref('boss_attendance/' + adhocKey(act) + '/attendees'), id = want;
+    const cb = (snap) => {
+        const v = snap.val() || {}, names = [];
+        Object.keys(v).forEach(uid => { const st = normalizeStatus(v[uid]); if (st === 'present' || st === 'late') { const u = userById(uid); names.push(u ? u.name : '#' + uid); } });
+        A.cnt[id] = { n: names.length, names: names.sort(koCmp) }; A.cntAt[id] = Date.now();
+        renderAdhocBar(false);
+    };
+    A.watchRef = ref; A.watchCb = cb; ref.on('value', cb);
+}
+function adhocRemain(d) {
+    const now = nowD(), nm = now.getHours() * 60 + now.getMinutes(), end = adhocTimeMin(d.time) + (Number(d.after) || 10);
+    return Math.max(0, end - nm);
+}
+function adhocStatsBadge(d) {
+    return d.countStats ? '<span style="padding:2px 8px; background:#d5f4e6; color:#1e8449; border-radius:10px; font-size:0.72rem; font-weight:bold;">📊 통계 포함</span>'
+        : '<span style="padding:2px 8px; background:#ecf0f1; color:#7f8c8d; border-radius:10px; font-size:0.72rem; font-weight:bold;">통계 미포함</span>';
+}
+const adhocMyName = () => { const n = myNameList(); return n.length ? String(n[0]) : ''; };
+const adhocMine = (d) => !!d && d.createdBy === 'member' && !!d.creatorName && myNameList().map(String).indexOf(String(d.creatorName)) >= 0;
+function renderAdhocMember(box, force) {                          // 일반 길드원 화면: 열기 · (자기가 연 것) 마감. 통계에는 들어가지 않음
+    const A = state.adhoc, me = adhocMyName(), act = adhocActive()[0];
+    if (!me) { if (box.innerHTML) box.innerHTML = ''; return; }
+    if (!act && A.formOpen && !force) return;
+    const btn = (on, color) => `padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${on ? 'background:' + color + '; color:white; border:2px solid ' + color + ';' : 'background:white; color:' + color + '; border:2px solid #d5d8dc;'}`;
+    let h = '';
+    if (act) {
+        const mine = adhocMine(act);
+        h = `<div style="border:2px solid #e74c3c; background:#fff5f4; border-radius:10px; padding:9px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div><div style="font-weight:bold; color:#c0392b; font-size:0.9rem;">🚨 임시 출석 체크 진행 중 · ${esc(act.name || '임시 출석 체크')}</div>
+            <div style="font-size:0.78rem; color:#7f8c8d;">약 <b style="color:#c0392b;">${adhocRemain(act)}분</b> 남음 · 아래 이름 카드의 [출석하기]를 눌러 주세요 <span style="color:#95a5a6;">(통계 반영은 운영진이 확인해요)</span></div></div>
+            ${mine ? `<button onclick="Settle.adhocClose('${act.id}')" style="padding:6px 12px; border:1px solid #c0392b; border-radius:8px; background:white; color:#c0392b; font-size:0.8rem; font-weight:bold; cursor:pointer;">⏹ 마감</button>` : ''}</div>`;
+    } else {
+        const f = A.form, open = !!A.formOpen;
+        const formHtml = `<div style="padding:2px 14px 14px;">
+            <div style="font-size:0.76rem; color:#95a5a6; margin-bottom:8px; line-height:1.5;">정해진 보스 스케줄이 아닌 급한 상황에서 출석을 받아요. 출석은 기록되고, 통계에 넣을지는 운영진이 확인한 뒤 정해요.</div>
+            <input id="adhoc-name" type="text" maxlength="30" value="${esc(f.name)}" oninput="Settle.adhocForm('name', this.value)" placeholder="어떤 일정인지 (선택) 예: 성혈 방어" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1.5px solid #d0d0d0; border-radius:8px; font-size:0.9rem; margin-bottom:10px;">
+            <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">대상 서버</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">${Object.keys(ADHOC_SERVERS).map(k => `<button onclick="Settle.adhocForm('server', '${k}')" style="${btn(f.server === k, '#2c3e50')}">${ADHOC_SERVERS[k]}</button>`).join('')}</div>
+            <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">출석 받는 시간 (지금부터)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">${[5, 10, 15, 30].map(m => `<button onclick="Settle.adhocForm('after', ${m})" style="${btn(f.after === m, '#2980b9')}">${m}분</button>`).join('')}</div>
+            <div style="display:flex; gap:6px;">
+                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">🚨 지금 열기</button>
+                <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
+            </div></div>`;
+        h = `<div style="border:1px solid #e0e0e0; border-radius:10px; background:white;"><div onclick="Settle.adhocToggleForm(${!open})" style="cursor:pointer; user-select:none; padding:11px 14px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-weight:bold; color:#2c3e50; font-size:0.92rem;"><span style="font-size:0.75rem;">${open ? '▼' : '▶'}</span> 🚨 임시 출석 체크</div>${open ? formHtml : ''}</div>`;
+    }
+    box.innerHTML = h;
+}
+function renderAdhocBar(force) {
+    const box = $('adhoc-bar');
+    if (!box) return;
+    if (!isAdmin) { renderAdhocMember(box, force); return; }
+    const A = state.adhoc, act = adhocActive()[0];
+    if (!act && A.formOpen && !force) return;                                       // 입력 중에는 주기적으로 다시 그리지 않음
+    const btn = (on, color) => `padding:7px 14px; border-radius:16px; font-size:0.84rem; font-weight:bold; cursor:pointer; ${on ? 'background:' + color + '; color:white; border:2px solid ' + color + ';' : 'background:white; color:' + color + '; border:2px solid #d5d8dc;'}`;
+    let h = '';
+    const rec = adhocRecent(6), pendN = Object.values(state.adhoc.defs).filter(x => x && x.createdBy === 'member' && !x.reviewed).length;
+    if (act) {
+        const c = state.adhoc.cnt[act.id], left = adhocRemain(act);
+        h += `<div style="border:2px solid #e74c3c; background:#fff5f4; border-radius:10px; padding:10px 14px; margin-bottom:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="font-weight:bold; color:#c0392b; font-size:0.95rem;">🚨 임시 출석 체크 진행 중 · ${esc(act.name || '임시 출석 체크')}</div>
+                ${adhocStatsBadge(act)}
+            </div>
+            <div style="font-size:0.82rem; color:#7f8c8d; margin:4px 0 8px;">대상 서버 <b>${esc(ADHOC_SERVERS[act.server] || '전체')}</b> · ${esc(act.time)} 시작 · 약 <b style="color:#c0392b;">${left}분</b> 남음 · 출석 <b style="color:#2c3e50;">${c ? c.n : 0}명</b></div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button onclick="Settle.adhocExtend('${act.id}', 5)" style="padding:6px 12px; border:1px solid #2980b9; border-radius:8px; background:white; color:#2980b9; font-size:0.8rem; font-weight:bold; cursor:pointer;">⏱ +5분</button>
+                <button onclick="Settle.adhocClose('${act.id}')" style="padding:6px 12px; border:1px solid #c0392b; border-radius:8px; background:#c0392b; color:white; font-size:0.8rem; font-weight:bold; cursor:pointer;">⏹ 지금 마감</button>
+                <button onclick="Settle.adhocSetStats('${act.id}', ${act.countStats ? 'false' : 'true'})" style="padding:6px 12px; border:1px solid #7f8c8d; border-radius:8px; background:white; color:#5D6D7E; font-size:0.8rem; cursor:pointer;">${act.countStats ? '통계에서 빼기' : '통계에 넣기'}</button>
+            </div></div>`;
+    }
+    let recHtml = '';
+    const formHtmlA = !act && A.formOpen ? (() => { const f = A.form; return `<div style="padding:2px 14px 14px;">
+            <input id="adhoc-name" type="text" maxlength="30" value="${esc(f.name)}" oninput="Settle.adhocForm('name', this.value)" placeholder="이름 (선택) 예: 급하게 잡은 보스" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1.5px solid #d0d0d0; border-radius:8px; font-size:0.9rem; margin-bottom:10px;">
+            <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">대상 서버</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">${Object.keys(ADHOC_SERVERS).map(k => `<button onclick="Settle.adhocForm('server', '${k}')" style="${btn(f.server === k, '#2c3e50')}">${ADHOC_SERVERS[k]}</button>`).join('')}</div>
+            <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">출석 받는 시간 (지금부터)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">${[5, 10, 15, 30].map(m => `<button onclick="Settle.adhocForm('after', ${m})" style="${btn(f.after === m, '#2980b9')}">${m}분</button>`).join('')}</div>
+            <div style="font-size:0.78rem; font-weight:bold; color:#5D6D7E; margin-bottom:4px;">출석 통계</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                <button onclick="Settle.adhocForm('count', false)" style="${btn(!f.count, '#7f8c8d')}">통계에 포함하지 않음</button>
+                <button onclick="Settle.adhocForm('count', true)" style="${btn(f.count, '#27ae60')}">📊 통계에 포함</button>
+            </div>
+            <div style="font-size:0.76rem; color:#95a5a6; line-height:1.5; margin-bottom:10px;">${f.count ? '출석률 계산(통계 · 내 출석 · 분배)에 다른 보스처럼 들어가요. ' + (f.server === 'all' ? '모든 서버 사람이 대상이라 못 한 사람은 불참으로 계산돼요.' : (ADHOC_SERVERS[f.server]) + ' 서버 사람만 대상이라 못 한 사람은 불참으로 계산돼요 (다른 서버 사람이 출석하면 쟁 참여로 인정).') : '출석은 기록되지만 출석률 계산에는 들어가지 않아요. 나중에 [통계에 넣기]로 바꿀 수 있어요.'}</div>
+            <div style="display:flex; gap:6px;">
+                <button onclick="Settle.adhocCreate()" style="flex:1; padding:10px; border:none; border-radius:8px; background:#e74c3c; color:white; font-size:0.95rem; font-weight:bold; cursor:pointer;">🚨 지금 열기</button>
+                <button onclick="Settle.adhocToggleForm(false)" style="padding:10px 16px; border:1px solid #bdc3c7; border-radius:8px; background:white; color:#7f8c8d; font-size:0.9rem; cursor:pointer;">취소</button>
+            </div></div>`; })() : '';
+    if (rec.length) {
+        const chipTxt = `최근 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''} ▾`;
+        recHtml = `<details ${pendN ? 'open' : ''} style="${act ? 'margin-bottom:8px;' : 'margin:4px 14px 12px;'}"><summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.78rem; color:${pendN ? '#d35400' : '#95a5a6'}; ${pendN ? 'font-weight:bold;' : ''}"><span>🗂 ${chipTxt}</span></summary><div style="margin-top:6px;">${rec.map(d => {
+            const c = state.adhoc.cnt[d.id], open = act && act.id === d.id;
+            return `<div style="padding:8px 12px; border:1px solid #e5e8ea; border-radius:8px; margin-bottom:5px; background:white; font-size:0.84rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div><b style="color:#2c3e50;">${esc(d.name || '임시 출석 체크')}</b>${d.createdBy === 'member' ? ` <span style="padding:1px 7px; background:#e8f4fd; color:#2980b9; border-radius:9px; font-size:0.7rem; font-weight:bold;">👤 ${esc(d.creatorName || '길드원')}</span>${d.reviewed ? '' : ' <span style="padding:1px 7px; background:#fdebd0; color:#d35400; border-radius:9px; font-size:0.7rem; font-weight:bold;">확인 필요</span>'}` : ''} <span style="color:#95a5a6; font-size:0.76rem;">${esc(d.date.slice(5))} ${esc(d.time)} · ${esc(ADHOC_SERVERS[d.server] || '전체')} · ${Number(d.after) || 10}분${open ? ' · 진행 중' : (d.closedAt ? ' · 마감함' : '')}</span></div>
+                    <div style="display:flex; align-items:center; gap:6px;">${adhocStatsBadge(d)}<b style="color:#2980b9;">${c ? c.n : '…'}명</b></div>
+                </div>
+                ${c && c.n ? `<div style="font-size:0.76rem; color:#7f8c8d; margin-top:4px; line-height:1.5;">${c.names.map(esc).join(', ')}</div>` : ''}
+                ${open ? '' : `<div style="display:flex; gap:6px; margin-top:6px;">
+                    <button onclick="Settle.adhocSetStats('${d.id}', ${d.countStats ? 'false' : 'true'})" style="padding:3px 10px; border:1px solid #7f8c8d; border-radius:6px; background:white; color:#5D6D7E; font-size:0.74rem; cursor:pointer;">${d.countStats ? '통계에서 빼기' : '통계에 넣기'}</button>
+                    ${d.createdBy === 'member' && !d.reviewed ? `<button onclick="Settle.adhocReview('${d.id}')" style="padding:3px 10px; border:1px solid #d35400; border-radius:6px; background:white; color:#d35400; font-size:0.74rem; cursor:pointer;">확인 완료 (통계 제외 유지)</button>` : ''}
+                    ${c && c.n === 0 ? `<button onclick="Settle.adhocDelete('${d.id}')" style="padding:3px 10px; border:1px solid #e0b4af; border-radius:6px; background:white; color:#c0392b; font-size:0.74rem; cursor:pointer;">기록 삭제</button>` : ''}</div>`}
+            </div>`;
+        }).join('')}</div></details>`;
+    }
+    if (act) h += recHtml;
+    else {
+        const open = !!A.formOpen;
+        const chip = rec.length ? `<span style="margin-left:4px; font-size:0.75rem; font-weight:${pendN ? 'bold' : 'normal'}; color:${pendN ? '#d35400' : '#95a5a6'};">최근 ${rec.length}건${pendN ? ' · 👀 길드원이 연 것 ' + pendN + '건 확인 필요' : ''}</span>` : '';
+        h += `<div style="border:1px solid #e0e0e0; border-radius:10px; background:white;"><div onclick="Settle.adhocToggleForm(${!open})" style="cursor:pointer; user-select:none; padding:11px 14px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-weight:bold; color:#2c3e50; font-size:0.92rem;"><span style="font-size:0.75rem;">${open ? '▼' : '▶'}</span> 🚨 임시 출석 체크 ${chip}</div>${open ? formHtmlA + recHtml : ''}</div>`;
+    }
+    box.innerHTML = h;
+}
+function adhocForm(k, v) { state.adhoc.form[k] = v; if (k !== 'name') renderAdhocBar(true); }
+function adhocToggleForm(open) { state.adhoc.formOpen = !!open; if (open) state.adhoc.form = { name: '', server: (!isAdmin && typeof getMyServer === 'function' && getMyServer() && ADHOC_SERVERS[getMyServer()]) ? getMyServer() : 'all', after: 10, count: false }; renderAdhocBar(true); }
+async function adhocCreate() {
+    if (!depsOk()) return;
+    const me = isAdmin ? '' : adhocMyName();
+    if (!isAdmin && !me) { alert('[내 이름]을 먼저 등록해 주세요.'); return; }
+    if (!isAdmin) {                                                                                // 길드원이 하루에 너무 많이 열지 못하게 (하루 3번)
+        const today0 = ymd(nowD());
+        if (Object.values(state.adhoc.defs).filter(x => x && x.date === today0 && x.createdBy === 'member').length >= 3) { alert('길드원이 연 임시 출석 체크는 하루 3번까지예요.\n더 필요하면 운영진에게 요청해 주세요.'); return; }
+    }
+    if (adhocActive().length) { alert('이미 진행 중인 임시 출석 체크가 있어요. 먼저 마감해 주세요.'); return; }
+    const reg = (typeof getCurrentBoss === 'function') ? getCurrentBoss() : null;
+    if (reg && !reg.adhoc) { alert('지금은 정규 보스 출석 시간이에요.\n\n' + reg.time + ' ' + reg.name + '\n\n그 보스의 출석 시간이 끝난 뒤에 열어 주세요.'); return; }
+    const f = state.adhoc.form, now = nowD(), date = ymd(now), time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    const name = String(f.name || '').trim().slice(0, 30) || '임시 출석 체크';
+    const id = 'adhoc_' + date.replace(/-/g, '') + '_' + time.replace(':', '') + '_' + Math.random().toString(36).slice(2, 6);
+    const def = { id: id, name: name, date: date, time: time, after: Number(f.after) || 10, server: f.server || 'all', countStats: isAdmin && !!f.count, createdAt: new Date().toISOString() };
+    if (!isAdmin) { def.createdBy = 'member'; def.creatorName = me; def.reviewed = false; }
+    const key = date + '_' + id, up = {};
+    up['boss_adhoc/' + id] = def;
+    up['boss_attendance/' + key + '/bossName'] = adhocLabel(def);
+    up['boss_attendance/' + key + '/bossTime'] = time;
+    if (def.countStats) { up['boss_attendance/' + key + '/adhocCount'] = true; if (def.server !== 'all') up['boss_schedule_assignments/' + sunKeyOf(date) + '/' + id + '/assignedServers'] = [def.server]; }
+    else up['boss_attendance/' + key + '/adhocNoStats'] = true;
+    try { await db.ref().update(up); } catch (e) { alert('❌ 열지 못했어요: ' + e.message); return; }
+    state.adhoc.formOpen = false;
+    if (def.countStats && def.server !== 'all' && typeof weekAssignCache !== 'undefined' && typeof weekAssignCacheKey !== 'undefined' && weekAssignCacheKey === sunKeyOf(date)) weekAssignCache[id] = { assignedServers: [def.server] };
+    state.adhoc.defs[id] = def;                                                            // 실시간 알림이 오기 전에 바로 반영
+    if (adhocSync() && typeof refreshTimeBasedUI === 'function') { try { refreshTimeBasedUI(); } catch (e) { /* 무시 */ } }
+    adhocWatch();
+    renderAdhocBar(true);
+}
+async function adhocClose(id) {
+    const d = state.adhoc.defs[id];
+    if (!d || !(isAdmin || adhocMine(d))) return;
+    if (!confirm('임시 출석 체크를 지금 마감할까요?\n\n지금까지 출석한 사람은 그대로 기록돼요.')) return;
+    try { await db.ref('boss_adhoc/' + id + '/closedAt').set(new Date().toISOString()); } catch (e) { alert('❌ 마감하지 못했어요: ' + e.message); }
+}
+async function adhocExtend(id, m) {
+    const d = state.adhoc.defs[id];
+    if (!isAdmin || !d) return;
+    const next = Math.min(120, (Number(d.after) || 10) + m);
+    try { await db.ref('boss_adhoc/' + id + '/after').set(next); } catch (e) { alert('❌ 시간을 늘리지 못했어요: ' + e.message); }
+}
+async function adhocSetStats(id, count) {
+    const d = state.adhoc.defs[id];
+    if (!isAdmin || !d) return;
+    const label = esc(d.name || '임시 출석 체크');
+    const msg = count
+        ? '"' + (d.name || '임시 출석 체크') + '"을(를) 출석 통계에 넣을까요?\n\n· ' + (d.server && d.server !== 'all' ? ADHOC_SERVERS[d.server] + ' 서버 사람' : '모든 길드원') + '이 대상이 돼요.\n· 출석하지 않은 사람은 불참으로 계산돼요.\n· 통계 · 내 출석 · 분배에 바로 반영돼요.'
+        : '"' + (d.name || '임시 출석 체크') + '"을(를) 출석 통계에서 뺄까요?\n\n출석 기록은 남고, 출석률 계산에서만 빠져요.';
+    if (!confirm(msg)) return;
+    const key = adhocKey(d), up = {};
+    up['boss_adhoc/' + id + '/countStats'] = !!count;
+    up['boss_adhoc/' + id + '/reviewed'] = true;
+    up['boss_attendance/' + key + '/adhocNoStats'] = count ? null : true;
+    up['boss_attendance/' + key + '/adhocCount'] = count ? true : null;
+    up['boss_schedule_assignments/' + sunKeyOf(d.date) + '/' + id] = (count && d.server && d.server !== 'all') ? { assignedServers: [d.server] } : null;
+    try {
+        await db.ref().update(up);
+        d.countStats = !!count;
+        if (typeof weekAssignCache !== 'undefined' && typeof weekAssignCacheKey !== 'undefined' && weekAssignCacheKey === sunKeyOf(d.date)) { if (count && d.server !== 'all') weekAssignCache[id] = { assignedServers: [d.server] }; else delete weekAssignCache[id]; }
+        state.partAt = 0;
+        if (adhocSync()) { /* 이름 · 상태가 바뀌었으면 반영 */ }
+        renderAdhocBar(true);
+        try { teamRulesRefresh(); } catch (e) { /* 무시 */ }
+    } catch (e) { alert('❌ 바꾸지 못했어요: ' + e.message); }
+}
+async function adhocReview(id) {                                  // 길드원이 연 것을 확인했고 통계에는 넣지 않기로 함
+    const d = state.adhoc.defs[id];
+    if (!isAdmin || !d) return;
+    try { await db.ref('boss_adhoc/' + id + '/reviewed').set(true); } catch (e) { alert('❌ 확인 표시를 하지 못했어요: ' + e.message); }
+}
+async function adhocDelete(id) {
+    const d = state.adhoc.defs[id], c = state.adhoc.cnt[id];
+    if (!isAdmin || !d) return;
+    if (c && c.n > 0) { alert('출석한 사람이 있는 기록은 지울 수 없어요. 통계에서 빼는 방식을 써 주세요.'); return; }
+    if (!confirm('"' + (d.name || '임시 출석 체크') + '" 기록을 지울까요?\n\n출석한 사람이 없는 임시 출석 체크라 지워도 통계에는 영향이 없어요.')) return;
+    const up = {};
+    up['boss_adhoc/' + id] = null; up['boss_attendance/' + adhocKey(d)] = null; up['boss_schedule_assignments/' + sunKeyOf(d.date) + '/' + id] = null;
+    try { await db.ref().update(up); delete state.adhoc.defs[id]; delete state.adhoc.cnt[id]; adhocSync(); renderAdhocBar(true); } catch (e) { alert('❌ 지우지 못했어요: ' + e.message); }
+}
+function initAdhoc() {
+    const wrap = (name, make) => { const f = window[name]; if (typeof f === 'function' && !f.__adhoc) { const w = make(f); w.__adhoc = true; w.__settle = f.__settle; window[name] = w; } };
+    wrap('renderTodaySchedules', (orig) => function () { try { adhocSync(); } catch (e) { /* 무시 */ } return orig.apply(this, arguments); });
+    wrap('refreshTimeBasedUI', (orig) => function () { try { adhocSync(); } catch (e) { /* 무시 */ } const r = orig.apply(this, arguments); try { renderAdhocBar(false); } catch (e) { /* 무시 */ } return r; });
+    wrap('applyMode', (orig) => function () { const r = orig.apply(this, arguments); try { adhocWatch(); renderAdhocBar(true); } catch (e) { /* 무시 */ } return r; });
+    afterAuth(() => { ensureAdhoc(); renderAdhocBar(true); });
+}
+
 // ============================================================
 // 바깥(inline onclick 등)에 노출하는 함수 — 이 목록 밖의 것은 모두 내부 전용
 // ============================================================
@@ -5500,10 +6206,13 @@ window.Settle = {
     onDropTargetChange, refreshDropBox: () => syncDropBox(true), onVariantChange, openVariants, addVariantRow, removeVariantRow, saveVariants, resetVariants, onItemSelect, addDrop, toggleDelivered, deleteDrop, confirmDelivery, deleteUndelivered, reloadUndelivered, adminOnBossChange, adminAddItems, adminDeleteItem, adminMoveSlot, adminDeleteSlot,
     setStorageFilter, setStorageServer, openAuction, confirmAuction, unsell, deleteStorage,
     openManagers, filterManagerRows, saveManagers,
-    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
-    showHistory, hideHistory, toggleReceived, cancelSettlement,
-    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
-    rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
+    openCalc, closeCalc, openBackupSettings, saveBackupSettings, clearBackupSettings, backupNowRequest, toggleBidSel, clearBidSel, openBidModal, bidCharChange, submitBids, cancelMyBid, openBidAdmin, closeBidAdmin, confirmBid, deleteBid, partBossAll, partToggleBoss, openPartAdmin, guideRetry, supRowChange, supBulk, openDist, distRecalc, openDistSettings, distDemo, saveDistSettings, resetDistSettings, savePartSettings, resetPartSettings, partRefresh, adminSetPrice, adminSetTag, setStQuery, setStCat, setStSort, toggleCatPanel, moreStorage, clearStFilters, openCatSettings, catRowCount, catAddRow, catDelRow, saveCatSettings, resetCatSettings, toggleRecipient, setCalcMode, setSupportPct, openSupportAdmin, supDirty, supReset, distSetMonth, distSetCustom, distPickPeriod, statsSetWeek, statsApplyPeriod, rbLoadOpenAll, rbOpenWeekFor, monthWeeks, monthDone, defaultDistMonth, saveSupportTeam, filterSupportRows, setRatio, setFixed, fillRatioByHeadcount, setRecipientsAll, setRecipientsServer, saveSettlement,
+    showHistory, hideHistory, toggleReceived, histFilter, cancelSettlement,
+statsPeriodRange: () => (isAdmin && state.statsPeriod) ? { from: state.statsPeriod.from, to: state.statsPeriod.to } : null,
+    _rbTest: { get rb() { return rb; }, rbParseShot, rbMergeReads, rbRenderShots },   // 점검용 (화면에서는 쓰지 않음)
+    rbLoadWeek, rbUserOpen, rbSubmitState: rbRenderSubmitState, rbTransferInput: rbRenderTransferPreview, rbExtra, rbSaveExtra, rbHandleFiles, rbShotKind, rbShotCount, rbShotCount2, rbRemoveShot, rbSubmit, rbShowImages, rbOpenImage, rbSaveEdit, rbUnconfirm,
+    adhocForm, adhocToggleForm, adhocCreate, adhocReview, adhocClose, adhocExtend, adhocSetStats, adhocDelete,
+    rbRankSet, rbRankNoReq, rbRankLoad, rbPersonPick,     rbApprove, rbReject, rbEdit, rbTogglePaid, rbPayUser, rbDelete, rbDeleteImages, rbSetPrices, rbSavePrices
 };
 
 initDropBox();   // 출석 탭의 드랍 칸 시작
@@ -5516,6 +6225,7 @@ initDistAdmin();   // 관리 탭의 [💰 분배 비율] 카드
 initSupportAdmin(); // 관리 탭의 [🤝 지원조 명단 관리] 카드 (길드원 명단 관리 바로 아래)
 initPartToggle();  // 출석 탭 [출석하기]와 [내 출석] 사이의 "이 스케줄을 출석률에 포함" 체크 칸 (관리자)
 initGuide();       // 하단 메뉴 [사이트이용법] 탭
+initAdhoc();       // 출석 탭 맨 위 [🚨 임시 출석 체크] (관리자)
 initTeamRules();   // 지원조 규칙 + 통계 통일
 initStatsWeek();     // 통계 탭: 이번 주 + 지난 3주 선택
 initRename();      // 관리 탭 길드원 수정 창: 관리자 전용 이름 변경 + 기기의 [내 이름] 자동 이전
